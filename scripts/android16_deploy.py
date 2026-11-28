@@ -366,9 +366,15 @@ SYSTEM_BARS_JAVA = r'''package org.kivy.android;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.os.Build;
 import android.os.SystemClock;
+import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.WindowInsetsController;
 
@@ -423,6 +429,61 @@ public final class FrogLogSystemBars {
     }
 
     private static long fileStamp = -1L;
+
+    // 固定成「点击手势条后」的整窗大圆角，不再让冷启动 / 系统 Insets 状态决定外观。
+    // Qt 的内容由 QtWindow 里的 SurfaceView 绘制，只给 Activity 的窗口背景设圆角
+    // 并不能裁掉这块独立 Surface；必须同时裁 QtWindow 与它的 Surface/Texture 子视图。
+    private static final String QT_WINDOW_CLASS = "org.qtproject.qt.android.QtWindow";
+    private static final int OUTSIDE_CORNER_COLOR = Color.rgb(119, 119, 119);
+    private static boolean roundedCornerLogged = false;
+
+    private static final ViewOutlineProvider ROUNDED_OUTLINE = new ViewOutlineProvider() {
+        @Override
+        public void getOutline(View view, Outline outline) {
+            float density = view.getResources().getDisplayMetrics().density;
+            float radius = 42.0f * density;
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+        }
+    };
+
+    private static void clipRounded(View view) {
+        view.setOutlineProvider(ROUNDED_OUTLINE);
+        view.setClipToOutline(true);
+        view.invalidateOutline();
+    }
+
+    private static void applyRoundedCorners(View view, Activity activity) {
+        String className = view.getClass().getName();
+        ViewParent parent = view.getParent();
+        boolean isQtWindow = QT_WINDOW_CLASS.equals(className);
+        boolean isChildQtWindow = parent != null
+                && QT_WINDOW_CLASS.equals(parent.getClass().getName());
+
+        if (isQtWindow && !isChildQtWindow) {
+            // 圆角外必须有应用自己控制的灰色底；否则露出的仍是 Activity 的主题深色，
+            // 看起来像顶栏 / 底栏缺了一角，而不是参考图里的灰色外框。
+            if (parent instanceof View) {
+                ((View) parent).setBackgroundColor(OUTSIDE_CORNER_COLOR);
+            }
+            clipRounded(view);
+            if (!roundedCornerLogged) {
+                roundedCornerLogged = true;
+                FrogLogDiagApp.stage(activity,
+                        "FrogLogRoundedCorners42dp：固定整窗圆角已应用，普通页与学习页不再随手势条状态切换");
+            }
+        }
+        // Android 12+ 支持 SurfaceView 随父视图做圆角合成；直接再裁一次可覆盖
+        // Surface 重建、手势条点击导致的窗口状态变化。TextureView 同样适用。
+        if (view instanceof SurfaceView || view instanceof TextureView) {
+            clipRounded(view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyRoundedCorners(group.getChildAt(i), activity);
+            }
+        }
+    }
 
     // 页面底色由 Python 写进私有目录；Java 侧自己读，不依赖 jnius 调用是否成功。
     // 多个候选路径都试一遍：不同打包方式下 Python 的 ANDROID_PRIVATE 与
@@ -560,6 +621,8 @@ public final class FrogLogSystemBars {
             window.setStatusBarContrastEnforced(false);
             window.setNavigationBarContrastEnforced(false);
         }
+        // 放在最后：系统栏 / 窗口布局状态重放之后，再固定一次圆角与外侧灰底。
+        applyRoundedCorners(window.getDecorView(), activity);
     }
 }
 '''
