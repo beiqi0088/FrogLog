@@ -503,8 +503,10 @@ class ReviewPage(QWidget):
         self.bottom.setObjectName("reviewBottom")
         self.bottom.setAttribute(Qt.WA_StyledBackground, True)
         self.bottom_lay = QVBoxLayout(self.bottom)
-        # 底部只留手势条高度：纸面铺到底，提示文字不被手势条压住。
-        self.bottom_lay.setContentsMargins(20, 8, 20, 10)
+        # 和普通页 dock 使用同一份固定手势区间距：冷启动 Insets=0 与点击手势条后
+        # 都保持相同高度，按钮不会先贴底、随后再向上跳。
+        bottom_pad = self.app.chrome_bottom_padding()
+        self.bottom_lay.setContentsMargins(20, 8, 20, 10 + bottom_pad)
         self.bottom_lay.setSpacing(10)
         outer.addWidget(self.bottom)
 

@@ -36,7 +36,11 @@ from pages.backup import BackupPage
 from pages.tools import MemoPage, SplitPage, TemplatesPage
 
 _FAMILY_CACHE: str | None = None
-_IS_ANDROID = sys.platform == "android"   # 安卓窗口由系统铺满，不能再 move()
+# p4a 的不同 Python 版本里 sys.platform 可能是 android 或 linux；环境变量两种都一致。
+_IS_ANDROID = (sys.platform == "android"
+               or bool(os.environ.get("ANDROID_PRIVATE")
+                       or os.environ.get("ANDROID_ARGUMENT")))
+_ANDROID_BOTTOM_PAD = 26   # 点击手势条后使用的底部间距；启动时 Insets=0 也保持这一值
 
 
 def _write_bar_color_file(hex_str: str | None):
@@ -441,6 +445,15 @@ class MainWindow(QMainWindow):
             self.bg.setGeometry(self.root.rect())
             self.bg.lower()
 
+    @staticmethod
+    def chrome_bottom_padding() -> int:
+        """普通页 dock 与学习页共用的固定手势区间距。
+
+        安卓冷启动时 safeAreaMargins 常先报 0，点击手势条后才报真实值；若直接
+        拿它布局，底栏必然在两种高度之间跳。这里固定采用点击后规则的上限 26。
+        """
+        return _ANDROID_BOTTOM_PAD if _IS_ANDROID else 0
+
     def _sync_system_insets(self):
         """内容避开状态栏/手势条，背景层仍铺满整块屏幕。"""
         wh = self.windowHandle()
@@ -457,19 +470,14 @@ class MainWindow(QMainWindow):
                 bottom = max(0, margins.bottom())
         self._sys_top = top
         self._sys_bottom = bottom
-        # dock 只有 44 高、图标垂直居中；下方手势区与页面同色，
-        # 所以整条底栏延伸到内容区最底部。
+        # dock 固定采用「点击手势条后」的高度，不能随启动初期 0 → 真实 Insets 跳动。
+        # 44 是图标区，额外 26 只铺在底部；图标始终留在上面的 44 里。
         if hasattr(self, "nav"):
-            pad = min(bottom, 26)
-            if _IS_ANDROID and pad <= 0:
-                # 部分机型边到边后 safeArea 返回 0，但手势条其实压着内容，
-                # 这里兜底 24dp，保证底栏一直铺到屏幕最底部。
-                pad = 24
+            pad = self.chrome_bottom_padding()
             self.nav.setFixedHeight(44 + pad)
             outer = self.nav.layout()
             if outer is not None:
-                # 底部不再留白：图标在「dock + 手势区」整块里垂直居中
-                outer.setContentsMargins(12, 0, 12, 0)
+                outer.setContentsMargins(12, 0, 12, pad)
         # 顶部不再留任何空白：安卓窗口内容本来就从状态栏下方开始，
         # 再叠一次 safeArea 就会多出一条空带。页面顶栏贴住内容区顶部即可。
         if hasattr(self, "root_layout"):
