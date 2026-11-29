@@ -274,12 +274,13 @@ class CardEditPage(Page):
         W.shadow(self.text, radius=22, alpha=26, dy=0)
         self.text.textChanged.connect(lambda: self._preview_timer.start(250))
 
-        self.add(self._topbar())
+        # 顶栏固定在滚动区上方：与正文共用 body 布局时会被它的上边距/间距撑出一条空白。
+        self.set_band(self._topbar())
 
         # ---------------- 编辑区 ----------------
         self.edit_area = QWidget()
         el = QVBoxLayout(self.edit_area)
-        el.setContentsMargins(20, 4, 20, 24)
+        el.setContentsMargins(20, 0, 20, 24)
         el.setSpacing(6)
         el.addWidget(self.text, 1)
 
@@ -554,6 +555,9 @@ class CardEditPage(Page):
                 self.bottom_bar.hide()
             if hasattr(self, "_sel_bar"):
                 self._sel_bar.hide()
+        else:
+            # 编辑态格式条常驻：不依赖正文焦点，键盘弹出/收起的瞬间也不会消失。
+            self._show_bottom(True)
 
     # ------------------------------------------------------------ 划选 / 事件
     def eventFilter(self, obj, ev):
@@ -562,10 +566,13 @@ class CardEditPage(Page):
             if ev.type() == QEvent.FocusIn:
                 self._show_bottom(True)
             elif ev.type() == QEvent.FocusOut:
-                self._show_bottom(False)
-                bar = getattr(self, "_sel_bar", None)
-                if bar is not None:
-                    bar.hide()
+                # 编辑态格式条常驻：安卓键盘弹出时正文可能收到一次 FocusOut，
+                # 若在这里隐藏，键盘起来后条就再也不出现（这正是「有键盘时看不到」的原因）。
+                if self._mode != "edit":
+                    self._show_bottom(False)
+                sel = getattr(self, "_sel_bar", None)
+                if sel is not None:
+                    sel.hide()
         elif text is not None and obj is text.viewport():
             if ev.type() == QEvent.MouseButtonRelease and self.multi_mode:
                 self._collect_multi()
@@ -666,7 +673,12 @@ class CardEditPage(Page):
     def _place_bottom_bar(self, *_):
         """无键盘时格式条贴近页面底部；有键盘时贴到键盘上沿，正文随之缩短。"""
         bar = getattr(self, "bottom_bar", None)
-        if bar is None or not bar.isVisible() or getattr(self, "_placing_bottom", False):
+        if bar is None or getattr(self, "_placing_bottom", False):
+            return
+        # 编辑态任何一次重排（键盘显隐、窗口尺寸变化）都保证格式条在场。
+        if self._mode == "edit" and not bar.isVisible():
+            bar.show()
+        if not bar.isVisible():
             return
         self._placing_bottom = True
         try:
