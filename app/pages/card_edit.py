@@ -261,7 +261,10 @@ class CardEditPage(Page):
         # 强调色用模板自带的主色。这样切换模板时整页颜色一起变，不会出现多种底色。
         self._ui_tokens = self._template_tokens()
         W.set_tokens(self._ui_tokens)
-        self.app.set_chrome_bg(CR.palette(self._template_key())["page"])
+        try:
+            self.app.set_chrome_bg(CR.palette(self._template_key())["page"])
+        except Exception:
+            pass
 
         # ---------------- 顶栏 ----------------
         self.text = QTextEdit()
@@ -932,7 +935,8 @@ class CardEditPage(Page):
 
     # ------------------------------------------------------------ 预览
     def _template_key(self) -> str:
-        deck = self.store.deck(self.card.get("deck_id")) or {}
+        card = getattr(self, "card", None) or {}
+        deck = self.store.deck(card.get("deck_id")) or {}
         key = deck.get("template") or self.store.settings.get("default_template") or "sky"
         return key if key in CR.TEMPLATES else "sky"
 
@@ -962,8 +966,14 @@ class CardEditPage(Page):
 
     def paintEvent(self, e):
         # 页面底色直接用卡片模板底色，和系统栏、预览纸张保持同一个颜色。
+        # 注意：页面加入窗口后可能先于 build() 收到绘制事件，此时还没有 self.card，
+        # 取模板色失败时退回主题纸色，避免在安卓上异常闪退。
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(CR.palette(self._template_key())["page"]))
+        try:
+            bg = CR.palette(self._template_key())["page"]
+        except Exception:
+            bg = theme.page_bg_color(getattr(self.app, "theme_id", None)).name()
+        p.fillRect(self.rect(), QColor(bg))
 
     def _preview_header(self) -> QWidget:
         """预览顶部：左侧「更换模板」，右侧当前模板名。"""
