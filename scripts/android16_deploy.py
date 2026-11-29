@@ -427,6 +427,8 @@ public final class FrogLogSystemBars {
     private static long cmdStamp = -1L;
     private static boolean imeHooked = false;
     private static int lastImeInset = -1;
+    // Python 也能直接读这个静态字段，不依赖文件目录是否一致
+    public static volatile int imeInset = 0;
 
     // 键盘高度：Qt 在安卓上拿不到 keyboardRectangle，编辑器格式条会被键盘盖住。
     // 这里监听窗口 insets，把输入法底边高度（物理像素）写进私有目录，
@@ -593,12 +595,17 @@ public final class FrogLogSystemBars {
                 if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
                     return;
                 }
-                if (syncColorFromFile(activity)) {
-                    applyNow(activity);
+                // 任何一步抛异常都不能让轮询停掉，否则键盘高度、颜色都不再更新
+                try {
+                    if (syncColorFromFile(activity)) {
+                        applyNow(activity);
+                    }
+                    syncCommandFromFile(activity);
+                    syncImeInset(activity);
+                } catch (Throwable ignored) {
+                } finally {
+                    handler.postDelayed(this, 300L);
                 }
-                syncCommandFromFile(activity);
-                syncImeInset(activity);
-                handler.postDelayed(this, 300L);
             }
         }, 300L);
     }
@@ -633,6 +640,7 @@ public final class FrogLogSystemBars {
                     ime = diff;
                 }
             }
+            imeInset = ime;
             if (ime == lastImeInset) return;
             lastImeInset = ime;
             java.io.FileOutputStream out = new java.io.FileOutputStream(

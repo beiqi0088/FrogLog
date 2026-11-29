@@ -28,6 +28,57 @@ OPT_RE = re.compile(r"^([A-Fa-f])[.、．)）]\s*(.+)$")
 ANS_RE = re.compile(r"^(?:正确答案|答案)\s*[:：]\s*([A-Fa-f]+)$")
 
 
+def _ime_px_from_android() -> int:
+    """直接向安卓窗口要输入法高度（物理像素），拿不到返回 0。
+
+    Qt 的 keyboardRectangle 在安卓上一直是 0；文件桥接又依赖目录一致，
+    所以这里每次直接用 jnius 读当前窗口 insets（失败再用可见区域兜底）。
+    """
+    try:
+        from jnius import autoclass
+        activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        if activity is None:
+            return 0
+        decor = activity.getWindow().getDecorView()
+        insets = decor.getRootWindowInsets()
+        Type = None
+        try:
+            Type = autoclass("android.view.WindowInsets$Type")
+        except Exception:
+            Type = None
+        if insets is not None:
+            if Type is not None:
+                try:
+                    ime = int(insets.getInsets(Type.ime()).bottom)
+                    if ime > 0:
+                        return ime
+                except Exception:
+                    pass
+            try:
+                ime = int(insets.getSystemWindowInsetBottom())
+                if ime > 0:
+                    return ime
+            except Exception:
+                pass
+        # 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度
+        Rect = autoclass("android.graphics.Rect")
+        r = Rect()
+        decor.getWindowVisibleDisplayFrame(r)
+        h = int(decor.getRootView().getHeight())
+        nav = 0
+        if insets is not None and Type is not None:
+            try:
+                nav = int(insets.getInsets(Type.navigationBars()).bottom)
+            except Exception:
+                pass
+        diff = h - int(r.bottom) - nav
+        if h > 0 and diff > h * 0.12:
+            return diff
+    except Exception:
+        return 0
+    return 0
+
+
 def _bar_icon(kind: str, color: str | None = None) -> QIcon:
     """功能条的矢量小图标：18×18 逻辑像素，2 倍图，线条风格。"""
     color = color or W.T["ink2"]
@@ -244,7 +295,7 @@ class CardEditPage(Page):
         if not hasattr(self, "_ime_timer"):
             # 安卓上 Qt 拿不到键盘矩形，Java 会把键盘高度写进私有目录，这里定时读
             self._ime_timer = QTimer(self)
-            self._ime_timer.setInterval(120)
+            self._ime_timer.setInterval(250)
             self._ime_timer.timeout.connect(self._place_bottom_bar)
         self.add(self.edit_area)
         if hasattr(self, "body"):
@@ -513,37 +564,56 @@ class CardEditPage(Page):
         return super().eventFilter(obj, ev)
 
     def _show_bottom(self, on: bool):
-        """底部图标条跟着光标出现/收起（像手机键盘上方的附件栏）。"""
+        """编辑模式下格式条常驻在可见区底部（参考图 2 / 图 4）。
+
+        以前跟着正文焦点忽隐忽现：键盘一弹、焦点一动条就没了，看起来像"没生效"。
+        """
         bar = getattr(self, "bottom_bar", None)
         if bar is None:
             return
         if self._mode != "edit":
             bar.hide()
             return
-        if on:
+        if not bar.isVisible():
             bar.show()
-            if hasattr(self, "_ime_timer"):
-                self._ime_timer.start()
-            self._place_bottom_bar()
-            self._refresh_overlay()
-        else:
-            if hasattr(self, "_ime_timer"):
-                self._ime_timer.stop()
-            QTimer.singleShot(0, self._hide_bottom_if_unfocused)
+        if hasattr(self, "_ime_timer"):
+            self._ime_timer.start()
+        self._place_bottom_bar()
+        self._refresh_overlay()
 
     @staticmethod
     def _read_ime_px() -> int:
-        """Java 侧写入的键盘高度（物理像素）；读不到就返回 0。"""
+        """键盘高度（物理像素）：先直接问安卓窗口，再退回 Java 写的文件。"""
+        try:
+            v = _ime_px_from_android()
+            if v > 0:
+                return v
+        except Exception:
+            pass
+        cands = []
         for key in ("ANDROID_PRIVATE", "ANDROID_APP_PATH"):
             d = os.environ.get(key)
+            if d:
+                cands.append(d)
+                cands.append(os.path.dirname(d))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cands.append(here)
+        cands.append(os.path.dirname(here))
+        try:
+            with open("/proc/self/cmdline", "rb") as f:
+                pkg = f.read().split(b"\x00")[0].decode("utf-8", "ignore").strip()
+            if pkg and "/" not in pkg:
+                cands.append(f"/data/user/0/{pkg}/files")
+        except Exception:
+            pass
+        for d in cands:
             if not d:
                 continue
-            for rel in ("froglog_ime.txt", os.path.join("app", "froglog_ime.txt")):
-                try:
-                    with open(os.path.join(d, rel), "r") as f:
-                        return max(0, int((f.read() or "0").strip() or 0))
-                except Exception:
-                    continue
+            try:
+                with open(os.path.join(d, "froglog_ime.txt"), "r") as f:
+                    return max(0, int((f.read() or "0").strip() or 0))
+            except Exception:
+                continue
         return 0
 
     def _ime_geometry(self):
@@ -580,8 +650,6 @@ class CardEditPage(Page):
         """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方（参考图 4）。"""
         bar = getattr(self, "bottom_bar", None)
         if bar is None or not bar.isVisible():
-            if hasattr(self, "_ime_timer"):
-                self._ime_timer.stop()
             return
         h = bar.height()
         gap = 10
@@ -601,11 +669,6 @@ class CardEditPage(Page):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._place_bottom_bar()
-
-    def _hide_bottom_if_unfocused(self):
-        bar = getattr(self, "bottom_bar", None)
-        if bar is not None and not self.text.hasFocus():
-            bar.hide()
 
     def _undo(self):
         """撤销：优先撤销最近一次划选范围的增删，其次撤销正文编辑。"""
