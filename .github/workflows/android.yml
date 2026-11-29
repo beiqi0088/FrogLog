@@ -301,7 +301,7 @@ jobs:
           # 这里统一用仓库里的固定钥匙重签，保证以后每版都能覆盖安装。
           BT=$(dirname "$(find "$HOME/.pyside6_android_deploy/android-sdk/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)")
           echo "build-tools: $BT"
-          "$BT/zipalign" -p -P 16 -f 4 "$APK" /tmp/aligned.apk
+          "$BT/zipalign" -P 16 -f 4 "$APK" /tmp/aligned.apk
           "$BT/apksigner" sign \
             --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
