@@ -297,6 +297,17 @@ jobs:
         run: |
           APK=$(find out -maxdepth 1 -name 'FrogLog*.apk' | head -1)
           echo "APK: $APK"
+          # AGP/p4a 每次构建都在临时目录里现生成调试钥匙，所以打包出来的签名一次一变。
+          # 这里统一用仓库里的固定钥匙重签，保证以后每版都能覆盖安装。
+          BT=$(dirname "$(find "$HOME/.pyside6_android_deploy/android-sdk/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)")
+          echo "build-tools: $BT"
+          "$BT/zipalign" -p -P 16 -f 4 "$APK" /tmp/aligned.apk
+          "$BT/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --out /tmp/signed.apk /tmp/aligned.apk
+          cp -f /tmp/signed.apk "$APK"
+          echo "已用固定钥匙重签名"
           AAPT2=$(find "$HOME/.pyside6_android_deploy/android-sdk/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
           echo "aapt2: $AAPT2"
           BADGING=$("$AAPT2" dump badging "$APK")
@@ -434,7 +445,8 @@ jobs:
               366 字节，没有 keystore。于是每次构建 AGP 都新生成一把钥匙，签名一次一变，
               覆盖安装就会报「应用未安装」；
             - 现在把固定调试签名放进仓库（`.github/keystore`），构建前铺到 AGP 默认位置，
-              构建末尾再用 apksigner 校验指纹，签名不对直接让构建失败；
+              打包后再用 zipalign（16 KB 页对齐）+ apksigner 统一重签，
+              最后校验指纹，签名不对直接让构建失败；
             - **首次安装请注意**：手机上现存的是旧签名版本，与本版不一致，需要先卸载旧版再装本版。
               卸载会清数据，请先「设置 → 导出备份」，装好后「设置 → 导入备份」；
             - 从本版起每版都是同一把钥匙，以后可以直接覆盖升级，不用再卸载。
