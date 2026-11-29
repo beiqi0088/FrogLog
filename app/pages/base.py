@@ -2,7 +2,7 @@
 """pages/base.py - 页面基类与通用排版件。"""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
                                QScrollArea)
@@ -57,10 +57,30 @@ class Page(QWidget):
         self.body.setAlignment(Qt.AlignTop)
         self.content_lay.addWidget(self.body_host, 1)
         self.scroll.setWidget(self.content)
+        # 不能只依赖 widgetResizable：子控件 minimumSizeHint 稍大于视口时，
+        # QScrollArea 会把 content 撑宽，右侧随即被裁掉（窄屏/安卓字体下尤其明显）。
+        # 视口尺寸变化时强制内容等宽，横向范围就始终为 0。
+        self.scroll.viewport().installEventFilter(self)
+        self._sync_content_width()
         outer.addWidget(self.scroll, 1)
+
+    def _sync_content_width(self):
+        width = self.scroll.viewport().width()
+        if width <= 0:
+            return
+        if self.content.width() != width or self.content.minimumWidth() != width:
+            self.content.setFixedWidth(width)
+        self.scroll.horizontalScrollBar().setValue(0)
+
+    def eventFilter(self, watched, event):
+        if (watched is self.scroll.viewport()
+                and event.type() == QEvent.Type.Resize):
+            self._sync_content_width()
+        return super().eventFilter(watched, event)
 
     def on_show(self):
         self.build()
+        self._sync_content_width()
 
     def build(self):
         W.clear_layout(self.body)

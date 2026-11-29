@@ -8,7 +8,7 @@ from collections import Counter
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QLabel, QHBoxLayout, QVBoxLayout, QWidget,
-                               QMenu, QPushButton)
+                               QMenu, QPushButton, QSizePolicy)
 
 import widgets as W
 import theme
@@ -212,11 +212,17 @@ class InsightsPage(Page):
     def _radar_card(self, now: int, cards: list, reviews: list) -> QWidget:
         radar = self._radar_data(now, cards, reviews)
         card = W.Card()
+        # 比普通卡片少 4px 左右内边距，窄屏可给标题和说明多留 8px。
+        card.body.setContentsMargins(12, 14, 12, 14)
         head = QWidget()
         hl = QHBoxLayout(head)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.setSpacing(8)
-        hl.addWidget(label("六维健康指数", "h2"), 1)
+        hl.setSpacing(6)
+        title = label("六维健康指数", "h2")
+        # 窄屏时允许标题换行，不再用整行文字的最小宽度把整张卡撑出屏幕。
+        title.setWordWrap(True)
+        title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        hl.addWidget(title, 1)
         all_zero = all(v == 0 for _k, v in radar)
         hl.addWidget(W.Pill("暂无数据" if all_zero else
                             ("状态很好" if radar[0][1] >= 70 else "待加强"),
@@ -233,11 +239,18 @@ class InsightsPage(Page):
         hh = QHBoxLayout(holder)
         hh.setContentsMargins(0, 0, 0, 0)
         hh.addStretch(1)
-        hh.addWidget(W.Radar(radar, 220))
+        page_width = self.scroll.viewport().width()
+        if page_width < 100:       # 尚未完成首次布局时用常规手机宽度兜底
+            page_width = 430
+        # 卡片内可用宽度 = 页面宽 - 正文边距 40 - 卡片边距 24。
+        radar_size = min(220, max(160, page_width - 64))
+        hh.addWidget(W.Radar(radar, radar_size))
         hh.addStretch(1)
         card.body.addWidget(holder)
         tip = label("综合保持、准确、掌握、坚持、均衡与稳定性", "sub")
         tip.setAlignment(Qt.AlignHCenter)
+        tip.setWordWrap(True)
+        tip.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         card.body.addWidget(tip)
         return card
 
