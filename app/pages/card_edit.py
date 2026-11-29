@@ -10,7 +10,7 @@ import math
 import os
 import re
 
-from PySide6.QtCore import Qt, QTimer, QEvent, QPointF, QRectF, QSize
+from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, QPointF, QRectF, QSize
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap, QShortcut, QTextImageFormat,
                            QTextBlockFormat, QTextCharFormat, QTextCursor,
@@ -29,11 +29,12 @@ ANS_RE = re.compile(r"^(?:正确答案|答案)\s*[:：]\s*([A-Fa-f]+)$")
 
 
 def _ime_px_from_android() -> int:
-    """直接向安卓窗口要输入法高度（物理像素），拿不到返回 0。
+    """向安卓窗口要输入法高度（物理像素），取各来源里最大的那个。
 
     Qt 的 keyboardRectangle 在安卓上一直是 0；文件桥接又依赖目录一致，
-    所以这里每次直接用 jnius 读当前窗口 insets（失败再用可见区域兜底）。
+    所以这里直接用 jnius 读。宁可估高一点（格式条略高）也不能估低（被键盘盖住）。
     """
+    best = 0
     try:
         from jnius import autoclass
         activity = autoclass("org.kivy.android.PythonActivity").mActivity
@@ -49,30 +50,28 @@ def _ime_px_from_android() -> int:
         if insets is not None:
             if Type is not None:
                 try:
-                    ime = int(insets.getInsets(Type.ime()).bottom)
-                    if ime > 0:
-                        return ime
+                    best = max(best, int(insets.getInsets(Type.ime()).bottom))
                 except Exception:
                     pass
-            try:
-                ime = int(insets.getSystemWindowInsetBottom())
-                if ime > 0:
-                    return ime
-            except Exception:
-                pass
-        # 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度。
-        # 不能再减导航栏：窗口是 edge-to-edge，手势条区域本来就在键盘里面，
-        # 再减一次会让键盘高度偏小，格式条下半截会被键盘盖住。
-        Rect = autoclass("android.graphics.Rect")
-        r = Rect()
-        decor.getWindowVisibleDisplayFrame(r)
-        h = int(decor.getRootView().getHeight())
-        diff = h - int(r.bottom)
-        if h > 0 and diff > h * 0.12:
-            return diff
+            else:
+                try:
+                    best = max(best, int(insets.getSystemWindowInsetBottom()))
+                except Exception:
+                    pass
+        # 兜底：可见区域底部到屏幕底的距离
+        try:
+            Rect = autoclass("android.graphics.Rect")
+            r = Rect()
+            decor.getWindowVisibleDisplayFrame(r)
+            h = int(decor.getRootView().getHeight())
+            diff = h - int(r.bottom)
+            if h > 0 and diff > h * 0.12:
+                best = max(best, diff)
+        except Exception:
+            pass
     except Exception:
         return 0
-    return 0
+    return best
 
 
 def _bar_icon(kind: str, color: str | None = None) -> QIcon:
@@ -642,6 +641,18 @@ class CardEditPage(Page):
                 top = int(round(ky))
         return kb_h, top
 
+    def _page_bottom_gap(self) -> int:
+        """页面底边到屏幕底的距离（逻辑像素）；窗口底边没铺满时 > 0。"""
+        try:
+            screen = self.screen() or QGuiApplication.primaryScreen()
+            if screen is None:
+                return 0
+            g = self.mapToGlobal(QPoint(0, self.height())).y()
+            bottom = screen.geometry().bottom() + 1
+            return max(0, int(bottom - g))
+        except Exception:
+            return 0
+
     def _place_bottom_bar(self, *_):
         """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方（参考图 4）。"""
         bar = getattr(self, "bottom_bar", None)
@@ -654,8 +665,13 @@ class CardEditPage(Page):
         try:
             kb_h, kb_top = self._ime_geometry()
             if kb_h > 0:
-                base = kb_top if kb_top is not None else self.height() - kb_h
-                top = base - h - gap
+                if kb_top is not None:
+                    top = kb_top - h - gap
+                else:
+                    # 键盘高度是从屏幕底量的；页面底边若比屏幕底高出一段
+                    # （状态栏/导航栏留白），要先扣掉这一段再换算到页面坐标
+                    below = self._page_bottom_gap()
+                    top = self.height() - max(0, kb_h - below) - h - gap
         except Exception:
             pass
         top = max(8, min(top, self.height() - h - gap))
