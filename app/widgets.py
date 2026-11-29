@@ -61,7 +61,10 @@ def enable_touch_scroll(area: QScrollArea) -> None:
 
     bar = area.verticalScrollBar()
     guard = {"last": bar.value(), "maximum": bar.maximum(),
-             "active": False, "restoring": False}
+             "active": False, "restoring": False, "boosting": False}
+
+    # 拖动灵敏度：同样一段手指位移，页面多滚约 55%（松手仍然立刻停住，不滑行）。
+    gain = 1.55
 
     # 拖动滚动时清掉悬停高亮：手指划过按钮不会再闪一下深色底。
     def _on_state(state):
@@ -83,7 +86,7 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         guard["maximum"] = maximum
 
     def _on_value(value):
-        if guard["restoring"]:
+        if guard["restoring"] or guard["boosting"]:
             return
         previous, maximum = guard["last"], guard["maximum"]
         # 已经在底部时，QScroller 在某些 Android 版本会把下一次越界滚动错误地
@@ -91,17 +94,34 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         # 非手势状态下代码主动 setValue(0)（例如列表刷新回顶部）仍可正常执行。
         wrapped = (guard["active"] and value == 0 and maximum > 0
                    and previous == maximum and bar.maximum() == maximum)
+        if wrapped:
+            guard["restoring"] = True
+            try:
+                scroller.stop()
+                bar.setValue(maximum)
+            finally:
+                guard["restoring"] = False
+            guard["last"] = maximum
+            guard["maximum"] = bar.maximum()
+            return
         guard["last"] = value
         guard["maximum"] = bar.maximum()
-        if not wrapped:
+        if not guard["active"] or previous == value:
             return
-        guard["restoring"] = True
-        try:
-            scroller.stop()
-            bar.setValue(maximum)
-        finally:
-            guard["restoring"] = False
-        guard["last"] = maximum
+        # 放大拖动幅度：每帧在 QScroller 给出的位移上再补一段，
+        # 手指滑动更少距离就能翻过更多内容。
+        step = value - previous
+        if 0 < abs(step) < 300:
+            extra = int(round(step * (gain - 1)))
+            target = max(bar.minimum(), min(bar.maximum(), value + extra))
+            if target != value:
+                guard["boosting"] = True
+                try:
+                    bar.setValue(target)
+                finally:
+                    guard["boosting"] = False
+                guard["last"] = bar.value()
+                guard["maximum"] = bar.maximum()
 
     scroller.stateChanged.connect(_on_state)
     bar.rangeChanged.connect(_on_range)

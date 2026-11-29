@@ -2100,8 +2100,10 @@ class DeckPage(Page):
         """浏览模式的工具栏（固定在头部，不随卡片滚动）。"""
         ctrl = QWidget()
         cl = QHBoxLayout(ctrl)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(7)
+        # 这一行挂在没有正文边距的顶栏容器上，单独补两侧间距，
+        # 让「列表/网格」和右侧操作与下方卡片左右对齐，不贴屏幕边缘。
+        cl.setContentsMargins(20, 6, 20, 10)
+        cl.setSpacing(8)
         for key, name in (("list", "列表"), ("grid", "网格")):
             chip = W.Chip(name, on=(self.browse_view == key))
             chip.clicked.connect(lambda _, k=key: self._set_browse_view(k))

@@ -12,7 +12,8 @@ import re
 from PySide6.QtCore import Qt, QTimer, QEvent, QPointF, QRectF, QSize
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
                            QPainterPath, QPen, QPixmap, QShortcut, QTextImageFormat,
-                           QTextBlockFormat, QTextCharFormat, QTextCursor)
+                           QTextBlockFormat, QTextCharFormat, QTextCursor,
+                           QGuiApplication)
 from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QPushButton, QTextEdit, QVBoxLayout, QWidget)
 
@@ -226,9 +227,19 @@ class CardEditPage(Page):
         el.setSpacing(6)
         el.addWidget(self.text, 1)
 
+        old_bar = getattr(self, "bottom_bar", None)
+        if old_bar is not None:
+            old_bar.hide()
+            old_bar.deleteLater()
         self.bottom_bar = self._bottom_tools()
-        self.bottom_bar.hide()                 # 光标进到正文才出来（像手机的小键盘）
-        el.addWidget(self.bottom_bar)
+        # 格式条浮在页面底部（不放进滚动内容）：键盘弹出时自动贴到键盘上方，
+        # 像图 4 那样始终可用；光标没进正文时隐藏。
+        self.bottom_bar.setParent(self)
+        self.bottom_bar.hide()
+        im = QGuiApplication.inputMethod()
+        if im is not None and not getattr(self, "_kb_hooked", False):
+            im.keyboardRectangleChanged.connect(self._place_bottom_bar)
+            self._kb_hooked = True
         self.add(self.edit_area)
         if hasattr(self, "body"):
             self.body.setContentsMargins(0, 4, 0, 0)
@@ -505,9 +516,49 @@ class CardEditPage(Page):
             return
         if on:
             bar.show()
+            self._place_bottom_bar()
             self._refresh_overlay()
         else:
             QTimer.singleShot(0, self._hide_bottom_if_unfocused)
+
+    def _place_bottom_bar(self, *_):
+        """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方。"""
+        bar = getattr(self, "bottom_bar", None)
+        if bar is None or not bar.isVisible():
+            return
+        h = bar.height()
+        gap = 10
+        width = max(200, self.width() - 28)
+        top = self.height() - h - gap
+        try:
+            im = QGuiApplication.inputMethod()
+            kb = im.keyboardRectangle() if im is not None else None
+            dpr = self.devicePixelRatioF() or 1.0
+            H = self.height()
+            if kb is not None and kb.height() > 0:
+                # 有些平台报物理像素，有些报逻辑像素：取落在合理范围内的那个值。
+                cands = [float(kb.height()), float(kb.height()) / dpr]
+                kb_h = next((c for c in cands if H * 0.15 < c < H * 0.75), None)
+                if kb_h is None:
+                    kb_h = min(cands, key=lambda c: abs(c - H * 0.35))
+                kb_h = int(round(kb_h))
+                top = H - kb_h - h - gap
+                # 键盘矩形若可用，直接用它的上沿（与推算值互相校验）。
+                if kb.y() > 0:
+                    want = H - kb_h
+                    y_cands = [float(kb.y()), float(kb.y()) / dpr]
+                    ky = min(y_cands, key=lambda c: abs(c - want))
+                    if abs(ky - want) < H * 0.15:
+                        top = int(round(ky)) - h - gap
+        except Exception:
+            pass
+        top = max(8, min(top, self.height() - h - gap))
+        bar.setGeometry(14, top, width, h)
+        bar.raise_()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_bottom_bar()
 
     def _hide_bottom_if_unfocused(self):
         bar = getattr(self, "bottom_bar", None)
