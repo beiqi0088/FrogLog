@@ -635,20 +635,7 @@ public final class FrogLogSystemBars {
             if (screenH <= 0) return;
             View decor = activity.getWindow().getDecorView();
             int ime = 0;
-            // 方法 A：InputMethodManager 直接报当前输入法窗口可见高度（API 30+，最准）。
-            if (Build.VERSION.SDK_INT >= 30) {
-                try {
-                    android.view.inputmethod.InputMethodManager imm =
-                            (android.view.inputmethod.InputMethodManager)
-                                    activity.getSystemService(Activity.INPUT_METHOD_SERVICE);
-                    if (imm != null && imm.isActive()) {
-                        int h = imm.getInputMethodWindowVisibleHeight();
-                        if (h > screenH * 0.12 && h < screenH * 0.85) ime = h;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            // 方法 B：Type.ime() 插入量
+            // 方法 A：Type.ime() 插入量（官方推荐，API 30+）。
             try {
                 android.view.WindowInsets insets = decor.getRootWindowInsets();
                 if (insets != null) {
@@ -662,13 +649,22 @@ public final class FrogLogSystemBars {
                 }
             } catch (Throwable ignored) {
             }
-            // 方法 C：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度。
+            // 方法 B：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度。
             // 不要再减导航栏：窗口 edge-to-edge，手势条本来就在键盘区域内，再减一次
             // 会让键盘高度偏小，格式条下半截被键盘盖住。
             try {
                 android.graphics.Rect r = new android.graphics.Rect();
                 decor.getWindowVisibleDisplayFrame(r);
                 int diff = screenH - r.bottom;
+                if (diff > screenH * 0.12 && diff < screenH * 0.85 && diff > ime) {
+                    ime = diff;
+                }
+            } catch (Throwable ignored) {
+            }
+            // 方法 C：窗口被 adjustResize 缩小（键盘弹起时 decor 高度变短）。
+            // edge-to-edge 下一般不缩，但部分机型/模式会缩，这里也兜住。
+            try {
+                int diff = screenH - decor.getHeight();
                 if (diff > screenH * 0.12 && diff < screenH * 0.85 && diff > ime) {
                     ime = diff;
                 }
