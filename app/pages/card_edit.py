@@ -423,7 +423,7 @@ class CardEditPage(Page):
 
     # ------------------------------------------------------------ 底部工具栏
     def _bottom_tools(self) -> QWidget:
-        """三组图标条：保持原图标，只调整分组、间距和外框。"""
+        """一行图标条：六个格式按钮等宽铺开，右侧分隔线后是撤销/重做。"""
         bar = QFrame()
         bar.setObjectName("bottomTools")
         bar.setFixedHeight(52)
@@ -431,49 +431,31 @@ class CardEditPage(Page):
             f"QFrame#bottomTools{{background:{W.T['panel']};"
             f"border:1px solid {W.T['line']};border-radius:14px;}}")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(12, 6, 12, 6)
-        lay.setSpacing(8)
+        lay.setContentsMargins(10, 6, 10, 6)
+        lay.setSpacing(2)
 
-        def group(items, fixed_width=None):
-            box = QWidget()
-            row = QHBoxLayout(box)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(2)
-            for kind, tip, fn in items:
-                b = self._icon_btn(kind, tip, fn)
-                if kind == "multi":
-                    b.setCheckable(True)
-                    self.multi_btn = b
-                row.addWidget(b, 1)
-            if fixed_width is not None:
-                box.setFixedWidth(fixed_width)
-            return box
-
-        left = group([
+        for kind, tip, fn in [
             ("multi", "划选：连续选中多处文字，统一加格式；再点一次退出", self._toggle_multi),
             ("cloze", f"挖空（{F.FORMAT_SHORTCUTS['cloze']}）", self._fmt_cloze),
             ("line", "插入墨线 ---", self._fmt_inkline),
-        ], 132)
-        middle = group([
             ("bold", f"加粗（{F.FORMAT_SHORTCUTS['bold']}）", self._fmt_bold),
             ("image", "插入图片", self._fmt_image),
             ("clear", f"清除格式（{F.FORMAT_SHORTCUTS['clear']}）", self._fmt_clear),
-        ])
+        ]:
+            b = self._icon_btn(kind, tip, fn)
+            if kind == "multi":
+                b.setCheckable(True)
+                self.multi_btn = b
+            lay.addWidget(b, 1)
+
+        lay.addSpacing(6)
+        lay.addWidget(self._vsep())
+        lay.addSpacing(6)
+
         self.undo_btn = self._icon_btn("undo", "撤销", self._undo)
         self.redo_btn = self._icon_btn("redo", "重做", self._redo)
-        right = QWidget()
-        right_row = QHBoxLayout(right)
-        right_row.setContentsMargins(0, 0, 0, 0)
-        right_row.setSpacing(2)
-        right_row.addWidget(self.undo_btn, 1)
-        right_row.addWidget(self.redo_btn, 1)
-        right.setFixedWidth(96)
-
-        lay.addWidget(left)
-        lay.addWidget(self._vsep())
-        lay.addWidget(middle, 1)
-        lay.addWidget(self._vsep())
-        lay.addWidget(right)
+        lay.addWidget(self.undo_btn, 1)
+        lay.addWidget(self.redo_btn, 1)
         self.text.undoAvailable.connect(lambda _=False: self._refresh_undo_btns())
         self.text.redoAvailable.connect(lambda _=False: self._refresh_undo_btns())
         self._refresh_undo_btns()
@@ -663,20 +645,8 @@ class CardEditPage(Page):
                 top = int(round(ky))
         return kb_h, top
 
-    def _page_bottom_gap(self) -> int:
-        """页面底边到屏幕底的距离（逻辑像素）；窗口底边没铺满时 > 0。"""
-        try:
-            screen = self.screen() or QGuiApplication.primaryScreen()
-            if screen is None:
-                return 0
-            g = self.mapToGlobal(QPoint(0, self.height())).y()
-            bottom = screen.geometry().bottom() + 1
-            return max(0, int(bottom - g))
-        except Exception:
-            return 0
-
     def _place_bottom_bar(self, *_):
-        """卡片、格式条和键盘之间各留 8px；无键盘时整组上移。"""
+        """无键盘时格式条贴近页面底部；有键盘时贴到键盘上沿，正文随之缩短。"""
         bar = getattr(self, "bottom_bar", None)
         if bar is None or not bar.isVisible() or getattr(self, "_placing_bottom", False):
             return
@@ -684,19 +654,18 @@ class CardEditPage(Page):
         try:
             h = bar.height()
             gap = 8
-            # 键盘收起时，格式条不贴在屏幕最底，整组向上收 58px。
-            top = self.height() - h - 58
+            # 键盘收起：格式条离页面底 12px，编辑卡片撑满上方空间，不留大片空白。
+            top = self.height() - h - 12
             try:
                 kb_h, kb_top = self._ime_geometry()
                 if kb_h > 0:
                     if kb_top is None:
-                        # 键盘高度从屏幕底部计算，先扣除页面底边到屏幕底的距离。
-                        below = self._page_bottom_gap()
-                        kb_top = self.height() - max(0, kb_h - below)
+                        # 窗口是 edge-to-edge，页面底边就是屏幕底，键盘上沿 = 页面高 - 键盘高。
+                        kb_top = self.height() - kb_h
                     top = kb_top - h - gap
             except Exception:
                 pass
-            top = max(8, min(top, self.height() - h - gap))
+            top = max(8, min(top, self.height() - h - 12))
 
             # 编辑卡片底边 = 格式条顶边 - 8px。这个布局中卡片底边正好
             # 等于页面高度减去 edit_area 的下边距，因此键盘弹出时同步缩短卡片。
