@@ -388,8 +388,13 @@ class StatsChip(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._pressed = False
+        self._bg: str | None = None
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("卡片操作：加入练习 / 编辑 / 暂停 / 搁置 / 撤销")
+
+    def set_bg(self, color: str | None):
+        self._bg = color
+        self.update()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -411,7 +416,7 @@ class StatsChip(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(W.T["panel"]))
+        p.setBrush(QColor(self._bg or W.T["panel"]))
         r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
         p.drawRoundedRect(r, min(13.0, r.height() / 2), min(13.0, r.height() / 2))
 
@@ -613,6 +618,12 @@ class ReviewPage(QWidget):
         self._tpl_bg = color
         self.top.setStyleSheet(f"QWidget#reviewTop{{background:{color};border:none;}}")
         self.bottom.setStyleSheet(f"QWidget#reviewBottom{{background:{color};border:none;}}")
+        # 底部计数胶囊 + 四档评分条：用卡片模板底色再加深一点，7 套模板都跟随。
+        fill = QColor(color).darker(108).name()
+        self._bottom_fill = fill
+        for w in (getattr(self, "_stat_chip", None), getattr(self, "_rate_box", None)):
+            if w is not None:
+                w.set_bg(fill)
 
     def _toggle_practice(self, card: dict):
         on = not card.get("practice")
@@ -1160,6 +1171,10 @@ class ReviewPage(QWidget):
         sw.addWidget(rates)
 
         self.bottom_lay.addWidget(self._bottom_swap)
+        fill = getattr(self, "_bottom_fill", None)
+        if fill:
+            chip.set_bg(fill)
+            rates.set_bg(fill)
         self._bottom_ready = True
         self._equalize_bottom()
 

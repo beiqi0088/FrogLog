@@ -224,15 +224,28 @@ class CardBox(QWidget):
         p.setBrush(_q(self.bg))
         p.drawRoundedRect(r, self.radius, self.radius)
         if self.watermark:
-            text, color = self.watermark
-            from PySide6.QtGui import QFont
-            f = QFont("KaiTi")
-            f.setPixelSize(200)
-            f.setWeight(QFont.Normal)
-            p.setFont(f)
-            p.setPen(QColor(color))
-            p.drawText(QRectF(0, 0, self.width(), self.height()),
-                       Qt.AlignCenter, text)
+            # 结果水印：用矢量画勾/叉，避免字体字形被拉伸变形；
+            # 尺寸固定且比原来更小，在卡片正中（即文字块的居中位置）淡淡地铺一层。
+            kind, color = self.watermark
+            size = min(104.0, min(self.width(), self.height()) * 0.34)
+            h = size / 2
+            cx, cy = self.width() / 2, self.height() / 2
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(color, max(7.0, size * 0.14),
+                          Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            if kind == "check":
+                path = QPainterPath()
+                path.moveTo(cx - h * 0.78, cy + h * 0.02)
+                path.lineTo(cx - h * 0.12, cy + h * 0.62)
+                path.lineTo(cx + h * 0.82, cy - h * 0.62)
+                p.drawPath(path)
+            else:
+                path = QPainterPath()
+                path.moveTo(cx - h * 0.62, cy - h * 0.62)
+                path.lineTo(cx + h * 0.62, cy + h * 0.62)
+                path.moveTo(cx + h * 0.62, cy - h * 0.62)
+                path.lineTo(cx - h * 0.62, cy + h * 0.62)
+                p.drawPath(path)
 
 
 class CheckBox(QWidget):
@@ -668,8 +681,8 @@ def build_back(card: dict, pal: dict, picked=None, width=330,
     letters = lambda idx: "、".join("ABCDEFG"[i] for i in idx) or "—"
     ok = bool(answers) and picks == answers
 
-    # 回答卡结果水印：在卡片底层居中绘制，覆盖整块内容
-    box.watermark = ("✓" if ok else "✗",
+    # 回答卡结果水印：矢量勾/叉，画在卡片正中的文字层下面
+    box.watermark = ("check" if ok else "cross",
                      QColor(46, 158, 103, 78) if ok else QColor(217, 83, 79, 78))
 
     if not picks:

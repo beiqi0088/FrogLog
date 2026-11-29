@@ -1446,9 +1446,7 @@ class RateBar(QFrame):
     def __init__(self, rates, parent=None):
         super().__init__(parent)
         self.setObjectName("rateBar")
-        self.setStyleSheet(
-            f"QFrame#rateBar{{background:{T['panel']};border:none;"
-            f"border-radius:18px;}}")
+        self.set_bg()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(0)
@@ -1463,6 +1461,12 @@ class RateBar(QFrame):
                 lay.addWidget(div)
             lay.addWidget(seg, 1)
             self.buttons.append(seg)
+
+    def set_bg(self, color: str | None = None):
+        """评分条底色：默认奶油纸卡；复习页会传入加深后的卡片模板底色。"""
+        self.setStyleSheet(
+            f"QFrame#rateBar{{background:{color or T['panel']};border:none;"
+            f"border-radius:18px;}}")
 
 
 class SelectBox(QWidget):
