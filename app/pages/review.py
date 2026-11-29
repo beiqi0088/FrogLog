@@ -618,8 +618,8 @@ class ReviewPage(QWidget):
         self._tpl_bg = color
         self.top.setStyleSheet(f"QWidget#reviewTop{{background:{color};border:none;}}")
         self.bottom.setStyleSheet(f"QWidget#reviewBottom{{background:{color};border:none;}}")
-        # 底部计数胶囊 + 四档评分条：用卡片模板底色再加深一点，7 套模板都跟随。
-        fill = QColor(color).darker(108).name()
+        # 底部计数胶囊 + 四档评分条：统一纯白底，7 套模板都保持一致。
+        fill = "#FFFFFF"
         self._bottom_fill = fill
         for w in (getattr(self, "_stat_chip", None), getattr(self, "_rate_box", None)):
             if w is not None:

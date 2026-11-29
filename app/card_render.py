@@ -249,12 +249,12 @@ class CardBox(QWidget):
 
 
 class CheckBox(QWidget):
-    """多选的勾选框：16×16 圆角方块，选中填充并画勾/叉。"""
+    """多选的勾选框：24×24 圆角方块，选中填充并画勾/叉（四周留出内边距不裁切）。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.state = "idle"
-        self.setFixedSize(18, 18)
+        self.setFixedSize(24, 24)
 
     def set_state(self, state: str):
         self.state = state
@@ -269,22 +269,22 @@ class CheckBox(QWidget):
             fill = {"picked": "#F25F1C", "right": "#2E9E67", "wrong": "#D9534F"}[self.state]
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(fill))
-            p.drawRoundedRect(r, 5, 5)
-            p.setPen(QPen(QColor("#FFFFFF"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawRoundedRect(r, 6.5, 6.5)
+            p.setPen(QPen(QColor("#FFFFFF"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             c = r.center()
             if self.state == "wrong":
-                p.drawLine(QPointF(c.x() - 3.4, c.y() - 3.4), QPointF(c.x() + 3.4, c.y() + 3.4))
-                p.drawLine(QPointF(c.x() + 3.4, c.y() - 3.4), QPointF(c.x() - 3.4, c.y() + 3.4))
+                p.drawLine(QPointF(c.x() - 4.5, c.y() - 4.5), QPointF(c.x() + 4.5, c.y() + 4.5))
+                p.drawLine(QPointF(c.x() + 4.5, c.y() - 4.5), QPointF(c.x() - 4.5, c.y() + 4.5))
             else:
                 path = QPainterPath()
-                path.moveTo(c.x() - 3.6, c.y() + 0.2)
-                path.lineTo(c.x() - 1.0, c.y() + 3.0)
-                path.lineTo(c.x() + 3.8, c.y() - 3.0)
+                path.moveTo(c.x() - 4.8, c.y() + 0.2)
+                path.lineTo(c.x() - 1.3, c.y() + 4.0)
+                path.lineTo(c.x() + 5.0, c.y() - 4.0)
                 p.drawPath(path)
         else:
-            p.setPen(QPen(QColor("#C9C4B8"), 1.6))
+            p.setPen(QPen(QColor("#C9C4B8"), 1.8))
             p.setBrush(QColor("#FFFFFF"))
-            p.drawRoundedRect(r, 5, 5)
+            p.drawRoundedRect(r, 6.5, 6.5)
 
 
 class OptionPill(QFrame):
