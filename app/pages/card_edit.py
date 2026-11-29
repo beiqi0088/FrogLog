@@ -60,18 +60,14 @@ def _ime_px_from_android() -> int:
                     return ime
             except Exception:
                 pass
-        # 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度
+        # 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度。
+        # 不能再减导航栏：窗口是 edge-to-edge，手势条区域本来就在键盘里面，
+        # 再减一次会让键盘高度偏小，格式条下半截会被键盘盖住。
         Rect = autoclass("android.graphics.Rect")
         r = Rect()
         decor.getWindowVisibleDisplayFrame(r)
         h = int(decor.getRootView().getHeight())
-        nav = 0
-        if insets is not None and Type is not None:
-            try:
-                nav = int(insets.getInsets(Type.navigationBars()).bottom)
-            except Exception:
-                pass
-        diff = h - int(r.bottom) - nav
+        diff = h - int(r.bottom)
         if h > 0 and diff > h * 0.12:
             return diff
     except Exception:

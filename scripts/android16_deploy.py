@@ -626,16 +626,13 @@ public final class FrogLogSystemBars {
                 }
             }
             if (ime <= 0) {
-                // 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度
+                // 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度。
+                // 不要再减导航栏：窗口 edge-to-edge，手势条本来就在键盘区域内，
+                // 再减一次会让键盘高度偏小，格式条下半截被键盘盖住。
                 android.graphics.Rect r = new android.graphics.Rect();
                 decor.getWindowVisibleDisplayFrame(r);
                 int screenH = decor.getRootView().getHeight();
-                int nav = 0;
-                if (insets != null && Build.VERSION.SDK_INT >= 30) {
-                    nav = insets.getInsets(
-                            android.view.WindowInsets.Type.navigationBars()).bottom;
-                }
-                int diff = screenH - r.bottom - nav;
+                int diff = screenH - r.bottom;
                 if (diff > screenH * 0.12) {
                     ime = diff;
                 }
