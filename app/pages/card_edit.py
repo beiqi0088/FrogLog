@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QPointF, QRectF, QSize
@@ -240,6 +241,11 @@ class CardEditPage(Page):
         if im is not None and not getattr(self, "_kb_hooked", False):
             im.keyboardRectangleChanged.connect(self._place_bottom_bar)
             self._kb_hooked = True
+        if not hasattr(self, "_ime_timer"):
+            # 安卓上 Qt 拿不到键盘矩形，Java 会把键盘高度写进私有目录，这里定时读
+            self._ime_timer = QTimer(self)
+            self._ime_timer.setInterval(140)
+            self._ime_timer.timeout.connect(self._place_bottom_bar)
         self.add(self.edit_area)
         if hasattr(self, "body"):
             self.body.setContentsMargins(0, 4, 0, 0)
@@ -516,40 +522,76 @@ class CardEditPage(Page):
             return
         if on:
             bar.show()
+            if hasattr(self, "_ime_timer"):
+                self._ime_timer.start()
             self._place_bottom_bar()
             self._refresh_overlay()
         else:
+            if hasattr(self, "_ime_timer"):
+                self._ime_timer.stop()
             QTimer.singleShot(0, self._hide_bottom_if_unfocused)
 
+    @staticmethod
+    def _read_ime_px() -> int:
+        """Java 侧写入的键盘高度（物理像素）；读不到就返回 0。"""
+        for key in ("ANDROID_PRIVATE", "ANDROID_APP_PATH"):
+            d = os.environ.get(key)
+            if not d:
+                continue
+            for rel in ("froglog_ime.txt", os.path.join("app", "froglog_ime.txt")):
+                try:
+                    with open(os.path.join(d, rel), "r") as f:
+                        return max(0, int((f.read() or "0").strip() or 0))
+                except Exception:
+                    continue
+        return 0
+
+    def _ime_geometry(self):
+        """返回 (键盘高度, 键盘上沿 y)，逻辑像素；没有键盘时返回 (0, None)。"""
+        H = self.height()
+        dpr = self.devicePixelRatioF() or 1.0
+        raw_h, raw_y = 0.0, 0.0
+        try:
+            im = QGuiApplication.inputMethod()
+            kb = im.keyboardRectangle() if im is not None else None
+            if kb is not None and kb.height() > 0:
+                raw_h, raw_y = float(kb.height()), float(kb.y())
+        except Exception:
+            pass
+        if raw_h <= 0:
+            raw_h = float(self._read_ime_px())
+        if raw_h <= 0:
+            return 0, None
+        # 不同平台/版本报物理像素或逻辑像素，取落在合理区间（屏高 15%~70%）的那个
+        cands = [raw_h, raw_h / dpr]
+        kb_h = next((c for c in cands if H * 0.15 < c < H * 0.70), None)
+        if kb_h is None:
+            kb_h = min(cands, key=lambda c: abs(c - H * 0.35))
+        kb_h = int(round(kb_h))
+        top = None
+        if raw_y > 0:
+            want = H - kb_h
+            ky = min([raw_y, raw_y / dpr], key=lambda c: abs(c - want))
+            if abs(ky - want) < H * 0.15:
+                top = int(round(ky))
+        return kb_h, top
+
     def _place_bottom_bar(self, *_):
-        """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方。"""
+        """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方（参考图 4）。"""
         bar = getattr(self, "bottom_bar", None)
         if bar is None or not bar.isVisible():
+            if hasattr(self, "_ime_timer"):
+                self._ime_timer.stop()
             return
         h = bar.height()
         gap = 10
         width = max(200, self.width() - 28)
         top = self.height() - h - gap
         try:
-            im = QGuiApplication.inputMethod()
-            kb = im.keyboardRectangle() if im is not None else None
-            dpr = self.devicePixelRatioF() or 1.0
-            H = self.height()
-            if kb is not None and kb.height() > 0:
-                # 有些平台报物理像素，有些报逻辑像素：取落在合理范围内的那个值。
-                cands = [float(kb.height()), float(kb.height()) / dpr]
-                kb_h = next((c for c in cands if H * 0.15 < c < H * 0.75), None)
-                if kb_h is None:
-                    kb_h = min(cands, key=lambda c: abs(c - H * 0.35))
-                kb_h = int(round(kb_h))
-                top = H - kb_h - h - gap
-                # 键盘矩形若可用，直接用它的上沿（与推算值互相校验）。
-                if kb.y() > 0:
-                    want = H - kb_h
-                    y_cands = [float(kb.y()), float(kb.y()) / dpr]
-                    ky = min(y_cands, key=lambda c: abs(c - want))
-                    if abs(ky - want) < H * 0.15:
-                        top = int(round(ky)) - h - gap
+            kb_h, kb_top = self._ime_geometry()
+            if kb_h > 0:
+                base = kb_top if kb_top is not None else self.height() - kb_h
+                top = base - h - gap
         except Exception:
             pass
         top = max(8, min(top, self.height() - h - gap))

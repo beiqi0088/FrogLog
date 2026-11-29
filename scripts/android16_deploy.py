@@ -392,6 +392,7 @@ public final class FrogLogSystemBars {
         if (activity == null) return;
         applyNow(activity);
         watchColorChanges(activity);
+        watchIme(activity);
         final View decor = activity.getWindow().getDecorView();
         for (long delay : REPLAY_DELAYS) {
             decor.postDelayed(new Runnable() {
@@ -424,6 +425,47 @@ public final class FrogLogSystemBars {
 
     private static long fileStamp = -1L;
     private static long cmdStamp = -1L;
+    private static boolean imeHooked = false;
+    private static int lastImeInset = -1;
+
+    // 键盘高度：Qt 在安卓上拿不到 keyboardRectangle，编辑器格式条会被键盘盖住。
+    // 这里监听窗口 insets，把输入法底边高度（物理像素）写进私有目录，
+    // Python 用 140ms 定时器读取，把格式条贴到键盘上沿（参考图 4 的位置）。
+    private static void watchIme(final Activity activity) {
+        if (imeHooked) return;
+        try {
+            final View decor = activity.getWindow().getDecorView();
+            final java.io.File dir = activity.getFilesDir();
+            decor.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public android.view.WindowInsets onApplyWindowInsets(
+                        View v, android.view.WindowInsets insets) {
+                    try {
+                        int ime = 0;
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            ime = insets.getInsets(
+                                    android.view.WindowInsets.Type.ime()).bottom;
+                        } else {
+                            ime = insets.getSystemWindowInsetBottom();
+                        }
+                        if (ime != lastImeInset) {
+                            lastImeInset = ime;
+                            java.io.FileOutputStream out =
+                                    new java.io.FileOutputStream(
+                                            new java.io.File(dir, "froglog_ime.txt"), false);
+                            out.write(String.valueOf(ime).getBytes("UTF-8"));
+                            out.close();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return insets;   // 不消费，子视图（Qt）照常收到 insets
+                }
+            });
+            decor.requestApplyInsets();
+            imeHooked = true;
+        } catch (Throwable ignored) {
+        }
+    }
 
     // Python 端请求「回到桌面」：保留任务在后台（页面不销毁），不退出进程。
     // 从任意线程调用都安全，统一切到主线程执行。
