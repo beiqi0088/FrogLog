@@ -263,6 +263,7 @@ class CardEditPage(Page):
         self.text.setStyleSheet(
             f"QTextEdit{{font-size:17px;line-height:170%;padding:8px 4px;"
             f"background:{W.T['panel']};border:none;border-radius:12px;}}")
+        W.shadow(self.text, radius=22, alpha=26, dy=0)
         self.text.textChanged.connect(lambda: self._preview_timer.start(250))
 
         self.add(self._topbar())
@@ -279,8 +280,8 @@ class CardEditPage(Page):
             old_bar.hide()
             old_bar.deleteLater()
         self.bottom_bar = self._bottom_tools()
-        # 格式条浮在页面底部（不放进滚动内容）：键盘弹出时自动贴到键盘上方，
-        # 像图 4 那样始终可用；光标没进正文时隐藏。
+        W.shadow(self.bottom_bar, radius=18, alpha=24, dy=0)
+        # 格式条浮在编辑卡片下方；键盘弹出时，两者一起上移并缩短卡片。
         self.bottom_bar.setParent(self)
         self.bottom_bar.hide()
         im = QGuiApplication.inputMethod()
@@ -422,39 +423,60 @@ class CardEditPage(Page):
 
     # ------------------------------------------------------------ 底部工具栏
     def _bottom_tools(self) -> QWidget:
-        """紧凑图标条（对齐浮卡键盘上方的附件栏）：点正文才出现。"""
+        """三组图标条：保持原图标，只调整分组、间距和外框。"""
         bar = QFrame()
         bar.setObjectName("bottomTools")
-        bar.setFixedHeight(40)
+        bar.setFixedHeight(52)
         bar.setStyleSheet(
             f"QFrame#bottomTools{{background:{W.T['panel']};"
-            f"border:1px solid {W.T['line']};border-radius:10px;}}")
+            f"border:1px solid {W.T['line']};border-radius:14px;}}")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(6, 4, 6, 4)
-        lay.setSpacing(0)
-        items = [
+        lay.setContentsMargins(12, 6, 12, 6)
+        lay.setSpacing(8)
+
+        def group(items, fixed_width=None):
+            box = QWidget()
+            row = QHBoxLayout(box)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(2)
+            for kind, tip, fn in items:
+                b = self._icon_btn(kind, tip, fn)
+                if kind == "multi":
+                    b.setCheckable(True)
+                    self.multi_btn = b
+                row.addWidget(b, 1)
+            if fixed_width is not None:
+                box.setFixedWidth(fixed_width)
+            return box
+
+        left = group([
             ("multi", "划选：连续选中多处文字，统一加格式；再点一次退出", self._toggle_multi),
             ("cloze", f"挖空（{F.FORMAT_SHORTCUTS['cloze']}）", self._fmt_cloze),
             ("line", "插入墨线 ---", self._fmt_inkline),
+        ], 132)
+        middle = group([
             ("bold", f"加粗（{F.FORMAT_SHORTCUTS['bold']}）", self._fmt_bold),
             ("image", "插入图片", self._fmt_image),
             ("clear", f"清除格式（{F.FORMAT_SHORTCUTS['clear']}）", self._fmt_clear),
-        ]
-        for i, (kind, tip, fn) in enumerate(items):
-            b = self._icon_btn(kind, tip, fn)
-            if kind == "multi":
-                b.setCheckable(True)
-                self.multi_btn = b
-            lay.addWidget(b, 1)
-        # 撤销 / 重做（原来在顶栏）
+        ])
         self.undo_btn = self._icon_btn("undo", "撤销", self._undo)
         self.redo_btn = self._icon_btn("redo", "重做", self._redo)
+        right = QWidget()
+        right_row = QHBoxLayout(right)
+        right_row.setContentsMargins(0, 0, 0, 0)
+        right_row.setSpacing(2)
+        right_row.addWidget(self.undo_btn, 1)
+        right_row.addWidget(self.redo_btn, 1)
+        right.setFixedWidth(96)
+
+        lay.addWidget(left)
+        lay.addWidget(self._vsep())
+        lay.addWidget(middle, 1)
+        lay.addWidget(self._vsep())
+        lay.addWidget(right)
         self.text.undoAvailable.connect(lambda _=False: self._refresh_undo_btns())
         self.text.redoAvailable.connect(lambda _=False: self._refresh_undo_btns())
         self._refresh_undo_btns()
-        lay.addWidget(self._vsep())
-        lay.addWidget(self.undo_btn, 1)
-        lay.addWidget(self.redo_btn, 1)
         return bar
 
     @staticmethod
@@ -471,7 +493,7 @@ class CardEditPage(Page):
         b.setIconSize(QSize(20, 20))
         b.setCursor(Qt.PointingHandCursor)
         b.setFocusPolicy(Qt.NoFocus)
-        b.setFixedHeight(30)
+        b.setFixedHeight(36)
         b.setToolTip(tip)
         b.setStyleSheet(
             f"QPushButton{{background:transparent;border:none;padding:0;}}"
@@ -654,29 +676,44 @@ class CardEditPage(Page):
             return 0
 
     def _place_bottom_bar(self, *_):
-        """把格式条摆到可见区底部；键盘弹出时摆到键盘上沿上方（参考图 4）。"""
+        """卡片、格式条和键盘之间各留 8px；无键盘时整组上移。"""
         bar = getattr(self, "bottom_bar", None)
-        if bar is None or not bar.isVisible():
+        if bar is None or not bar.isVisible() or getattr(self, "_placing_bottom", False):
             return
-        h = bar.height()
-        gap = 10
-        width = max(200, self.width() - 28)
-        top = self.height() - h - gap
+        self._placing_bottom = True
         try:
-            kb_h, kb_top = self._ime_geometry()
-            if kb_h > 0:
-                if kb_top is not None:
+            h = bar.height()
+            gap = 8
+            # 键盘收起时，格式条不贴在屏幕最底，整组向上收 58px。
+            top = self.height() - h - 58
+            try:
+                kb_h, kb_top = self._ime_geometry()
+                if kb_h > 0:
+                    if kb_top is None:
+                        # 键盘高度从屏幕底部计算，先扣除页面底边到屏幕底的距离。
+                        below = self._page_bottom_gap()
+                        kb_top = self.height() - max(0, kb_h - below)
                     top = kb_top - h - gap
-                else:
-                    # 键盘高度是从屏幕底量的；页面底边若比屏幕底高出一段
-                    # （状态栏/导航栏留白），要先扣掉这一段再换算到页面坐标
-                    below = self._page_bottom_gap()
-                    top = self.height() - max(0, kb_h - below) - h - gap
-        except Exception:
-            pass
-        top = max(8, min(top, self.height() - h - gap))
-        bar.setGeometry(14, top, width, h)
-        bar.raise_()
+            except Exception:
+                pass
+            top = max(8, min(top, self.height() - h - gap))
+
+            # 编辑卡片底边 = 格式条顶边 - 8px。这个布局中卡片底边正好
+            # 等于页面高度减去 edit_area 的下边距，因此键盘弹出时同步缩短卡片。
+            lay = self.edit_area.layout()
+            margins = lay.contentsMargins()
+            bottom = max(8, self.height() - (top - gap))
+            if margins.bottom() != bottom:
+                lay.setContentsMargins(margins.left(), margins.top(), margins.right(), bottom)
+                lay.activate()
+                self.body.activate()
+
+            # 格式条与编辑卡片严格同宽、左右对齐。
+            pos = self.text.mapTo(self, QPoint(0, 0))
+            bar.setGeometry(pos.x(), top, max(1, self.text.width()), h)
+            bar.raise_()
+        finally:
+            self._placing_bottom = False
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
