@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 
 from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainter, QPalette, QPen)
@@ -223,6 +224,7 @@ class MainWindow(QMainWindow):
         self._history: list[tuple[str, dict]] = []
         self._undo: list[dict] = []
         self._nav_back = False
+        self._exit_press_at = 0.0   # 主页面第一次返回后的时间；2 秒内第二次返回直接退出
         # 征途任务：只在「学习页（review）」跑表；切页面/失焦/最小化/关窗都会暂停
         self.quest_timer = QTimer(self)
         self.quest_timer.setInterval(1000)
@@ -563,6 +565,7 @@ class MainWindow(QMainWindow):
         self._sync_bg()
 
     def show_page(self, key: str, **kw):
+        self._exit_press_at = 0.0   # 任何主动切页都取消“第二次返回退出”的待命状态
         prev = getattr(self, "_cur_spec", None)
         # 计时只认学习页：离开就自动暂停，进来就接着跑（开关只负责武装任务）
         if prev is not None and prev[0] == "review" and key != "review":
@@ -982,10 +985,21 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------- 系统返回键（安卓）
     def handle_back(self) -> bool:
-        """返回键：先退出学习页，再退回上一页；已在首页则交给系统（退出应用）。"""
+        """返回键：子页面正常回退；今日/记忆/征途/战果两次返回直接退出。"""
         cur = getattr(self, "_cur_spec", None)
         if cur is not None and cur[0] == "review":
             self.exit_review()
+            return True
+        if cur is not None and cur[0] in self.nav_buttons:
+            now = time.monotonic()
+            if now - self._exit_press_at <= 2.0:
+                self._exit_press_at = 0.0
+                self.store.quest_pause_clock()
+                self.store.flush()
+                QApplication.instance().quit()
+                return True
+            self._exit_press_at = now
+            self.toast("再按一次退出")
             return True
         if self._history:
             self.go_back()

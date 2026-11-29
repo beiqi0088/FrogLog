@@ -45,6 +45,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     # 边缘不回弹，避免顶部卡片在松手后反复上下跳动。
     props.setScrollMetric(metric.VerticalOvershootPolicy, policy)
     props.setScrollMetric(metric.HorizontalOvershootPolicy, policy)
+    # 部分 Android 版本忽略 policy，仍按默认距离做边缘动画；距离也直接清零。
+    props.setScrollMetric(metric.OvershootDragDistanceFactor, 0.0)
+    props.setScrollMetric(metric.OvershootScrollDistanceFactor, 0.0)
     # 立即分发按下事件；惯性滑动中点按也直接响应，不必先点一次停滚动。
     props.setScrollMetric(metric.MousePressEventDelay, 0.0)
     props.setScrollMetric(metric.MaximumClickThroughVelocity, 1.0)
@@ -56,19 +59,49 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         pass
     scroller.setScrollerProperties(props)
 
+    bar = area.verticalScrollBar()
+    guard = {"last": bar.value(), "maximum": bar.maximum(),
+             "active": False, "restoring": False}
+
     # 拖动滚动时清掉悬停高亮：手指划过按钮不会再闪一下深色底。
     def _on_state(state):
-        if state in (QScroller.State.Scrolling, QScroller.State.ScrollerDragging):
+        active = state in (QScroller.State.Scrolling, QScroller.State.Dragging)
+        guard["active"] = active
+        if active:
             # 只扫当前滚动区里的控件：原先扫整个窗口，控件多时切换滚动状态会卡一下
             for w in area.findChildren(QWidget):
                 if w.underMouse():
                     w.setAttribute(Qt.WA_UnderMouse, False)
                     w.update()
 
-    try:
-        scroller.stateChanged.connect(_on_state)
-    except Exception:
-        pass
+    def _on_range(_minimum, maximum):
+        guard["last"] = bar.value()
+        guard["maximum"] = maximum
+
+    def _on_value(value):
+        if guard["restoring"]:
+            return
+        previous, maximum = guard["last"], guard["maximum"]
+        # 已经在底部时，QScroller 在某些 Android 版本会把下一次越界滚动错误地
+        # 发成 value=0。只拦截这种“手势中从最大值一帧跳到 0”的环绕；
+        # 非手势状态下代码主动 setValue(0)（例如列表刷新回顶部）仍可正常执行。
+        wrapped = (guard["active"] and value == 0 and maximum > 0
+                   and previous == maximum and bar.maximum() == maximum)
+        guard["last"] = value
+        guard["maximum"] = bar.maximum()
+        if not wrapped:
+            return
+        guard["restoring"] = True
+        try:
+            scroller.stop()
+            bar.setValue(maximum)
+        finally:
+            guard["restoring"] = False
+        guard["last"] = maximum
+
+    scroller.stateChanged.connect(_on_state)
+    bar.rangeChanged.connect(_on_range)
+    bar.valueChanged.connect(_on_value)
 
 
 def enable_touch_scroll_deep(root: QWidget) -> None:
@@ -1040,8 +1073,9 @@ class NavButton(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         active = self.isChecked()
-        # 底栏不再铺深色，直接落在页面上：未选中墨灰，选中主题色 + 浅色胶囊
-        col = QColor(T["brand"]) if active else QColor(T["ink2"])
+        # 未选中图标使用页面中间的浅背景色；选中态仍是主题色 + 浅色胶囊。
+        tid = getattr(self.window(), "theme_id", None)
+        col = QColor(T["brand"]) if active else theme.page_bg_color(tid)
         w, h = self.width(), self.height()
 
         if active:
