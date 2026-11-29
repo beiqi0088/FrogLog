@@ -120,11 +120,17 @@ jobs:
           path: ~/.gradle
           key: gradle-android-${{ runner.os }}-${{ hashFiles('.github/workflows/android.yml') }}
 
-      - name: 缓存 Android 调试签名（否则每次构建签名都变，升级安装会失败）
-        uses: actions/cache@v4
-        with:
-          path: ~/.android
-          key: android-debug-keystore-v1
+      - name: 安装固定调试签名（每次构建用同一把钥匙，才能覆盖升级）
+        shell: bash
+        run: |
+          # 之前靠 actions/cache 缓存 ~/.android，但缓存里其实只有 366 字节（没有 keystore），
+          # 于是每次构建 AGP 都新生成一把调试钥匙，签名一次一变，覆盖安装就会「应用未安装」。
+          # 现在改成仓库内置一份固定调试签名，构建前直接铺到 AGP 默认位置。
+          mkdir -p "$HOME/.android"
+          base64 -d .github/keystore/froglog-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          ls -l "$HOME/.android/debug.keystore"
+          export PATH="${JAVA_HOME:-}/bin:$PATH"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android | grep -i "androiddebugkey" || true
 
       - name: 交叉编译 PySide6 / shiboken6 的 Android 轮子
         shell: bash
@@ -295,6 +301,14 @@ jobs:
           echo "aapt2: $AAPT2"
           BADGING=$("$AAPT2" dump badging "$APK")
           echo "$BADGING" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^application-label"
+          # 签名必须是仓库里那把固定钥匙，否则覆盖安装会失败
+          APKSIGNER=$(find "$HOME/.pyside6_android_deploy/android-sdk/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          CERT=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 "SHA-256 digest")
+          echo "APK 签名：$CERT"
+          if ! echo "$CERT" | grep -qi "5109fd9b97eaf0689efd5f8a852daa0edf1d6bdde7f87d1079d1dfc22693a4e9"; then
+            echo "::error::APK 签名不是固定调试签名，覆盖安装会失败"
+            exit 1
+          fi
           TARGET=$(echo "$BADGING" | sed -n "s/^targetSdkVersion:'\([0-9]*\)'/\1/p")
           MINSDK=$(echo "$BADGING" | sed -n "s/^sdkVersion:'\([0-9]*\)'/\1/p")
           echo "targetSdk=$TARGET minSdk=$MINSDK"
@@ -414,7 +428,18 @@ jobs:
 
             - 这是 debug 签名的 APK，可直接侧载安装；首次安装需允许「安装未知来源应用」。
 
-            ## 本次更新：按页面实际底边换算键盘位置
+            ## 本次更新：修复「APK 安装不了」
+
+            - **根因**：之前用 actions/cache 缓存 `~/.android` 想固定调试签名，但缓存里其实只有
+              366 字节，没有 keystore。于是每次构建 AGP 都新生成一把钥匙，签名一次一变，
+              覆盖安装就会报「应用未安装」；
+            - 现在把固定调试签名放进仓库（`.github/keystore`），构建前铺到 AGP 默认位置，
+              构建末尾再用 apksigner 校验指纹，签名不对直接让构建失败；
+            - **首次安装请注意**：手机上现存的是旧签名版本，与本版不一致，需要先卸载旧版再装本版。
+              卸载会清数据，请先「设置 → 导出备份」，装好后「设置 → 导入备份」；
+            - 从本版起每版都是同一把钥匙，以后可以直接覆盖升级，不用再卸载。
+
+            ## 上一版更新：按页面实际底边换算键盘位置
 
             - **根因**：键盘高度是从屏幕底量的，而页面底边比屏幕底高出一段（导航空隙），
               直接减会让格式条整体偏低同样距离，下半截被键盘压住；
