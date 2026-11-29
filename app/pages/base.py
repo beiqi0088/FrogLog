@@ -37,6 +37,10 @@ class Page(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # 竖向滚动条固定在右侧会占掉约 4px 宽度：内容区变窄且右侧边距少一截，
+        # 所有页面看起来都是「左宽右窄」。这里直接常关滚动条（手指拖动靠 QScroller，
+        # 桌面滚轮仍由 QScrollArea 处理），视口与页面等宽，左右边距才能真正对称。
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         # 页面自己铺底（顶部淡主题色 → 下方纸色），并标记为不透明：
         # 滚动时 Qt 只需要重绘露出来的那一条，不会把整窗底色重新合成一遍。
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)

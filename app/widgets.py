@@ -36,6 +36,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     if vp is None or vp.property("froglogTouchScroll"):
         return
     vp.setProperty("froglogTouchScroll", True)
+    # 竖向滚动条会从右侧吃掉约 4px，内容区因此左宽右窄；统一常关后
+    # 视口与页面等宽，所有页面的左右边距才能一致（拖动/滚轮滚动不受影响）。
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
 
     scroller = QScroller.scroller(vp)
