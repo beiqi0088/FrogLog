@@ -47,16 +47,6 @@ def _ime_px_from_android() -> int:
         activity = autoclass("org.kivy.android.PythonActivity").mActivity
         if activity is None:
             return best
-        # 2) InputMethodManager 直接报当前输入法窗口可见高度（API 30+，最准）。
-        try:
-            IMM = autoclass("android.view.inputmethod.InputMethodManager")
-            imm = activity.getSystemService("input_method")
-            if imm is not None and imm.isActive():
-                h = int(imm.getInputMethodWindowVisibleHeight())
-                if h > 0:
-                    best = max(best, h)
-        except Exception:
-            pass
         decor = activity.getWindow().getDecorView()
         # 真实屏幕物理高度（edge-to-edge 下 getRootView 高度也是整屏，但显式取更稳）。
         screen_h = 0
@@ -66,7 +56,7 @@ def _ime_px_from_android() -> int:
             screen_h = int(dm.heightPixels)
         except Exception:
             screen_h = int(decor.getRootView().getHeight())
-        # 3) Type.ime() 插入量
+        # 2) Type.ime() 插入量
         try:
             insets = decor.getRootWindowInsets()
             if insets is not None:
@@ -76,7 +66,7 @@ def _ime_px_from_android() -> int:
                     best = max(best, v)
         except Exception:
             pass
-        # 4) 兜底：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度
+        # 3) 兜底：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度
         try:
             Rect = autoclass("android.graphics.Rect")
             r = Rect()
@@ -305,6 +295,7 @@ class CardEditPage(Page):
         im = QGuiApplication.inputMethod()
         if im is not None and not getattr(self, "_kb_hooked", False):
             im.keyboardRectangleChanged.connect(self._place_bottom_bar)
+            im.visibleChanged.connect(self._place_bottom_bar)
             self._kb_hooked = True
         if not hasattr(self, "_ime_timer"):
             # 安卓上 Qt 拿不到键盘矩形，Java 会把键盘高度写进私有目录，这里定时读
@@ -640,15 +631,22 @@ class CardEditPage(Page):
         H = self.height()
         dpr = self.devicePixelRatioF() or 1.0
         raw_h, raw_y = 0.0, 0.0
+        kb_visible = False
         try:
             im = QGuiApplication.inputMethod()
-            kb = im.keyboardRectangle() if im is not None else None
-            if kb is not None and kb.height() > 0:
-                raw_h, raw_y = float(kb.height()), float(kb.y())
+            if im is not None:
+                kb_visible = bool(im.isVisible())
+                kb = im.keyboardRectangle()
+                if kb is not None and kb.height() > 0:
+                    raw_h, raw_y = float(kb.height()), float(kb.y())
         except Exception:
             pass
         if raw_h <= 0:
             raw_h = float(self._read_ime_px())
+        # 兜底：Qt/安卓上报的高度为 0，但输入法明确可见 → 用经验高度估算，
+        # 保证格式条至少露在键盘上方，不至于整根被键盘盖住。
+        if raw_h <= 0 and kb_visible:
+            raw_h = float(H) * 0.38
         if raw_h <= 0:
             return 0, None
         # 不同平台/版本报物理像素或逻辑像素，取落在合理区间（屏高 15%~70%）的那个
