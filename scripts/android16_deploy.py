@@ -423,6 +423,58 @@ public final class FrogLogSystemBars {
     }
 
     private static long fileStamp = -1L;
+    private static long cmdStamp = -1L;
+
+    // Python 端请求「回到桌面」：保留任务在后台（页面不销毁），不退出进程。
+    // 从任意线程调用都安全，统一切到主线程执行。
+    public static void goHome(final Activity activity) {
+        if (activity == null) return;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    activity.moveTaskToBack(true);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    // jnius 不可用时，Python 把命令写进私有目录，这里轮询执行。
+    private static boolean syncCommandFromFile(Activity activity) {
+        try {
+            java.io.File base = activity.getFilesDir();
+            java.io.File f = new java.io.File(base, "froglog_cmd.txt");
+            if (!f.exists()) {
+                java.io.File alt = new java.io.File(new java.io.File(base, "app"),
+                        "froglog_cmd.txt");
+                if (alt.exists()) f = alt;
+            }
+            long stamp = f.exists() ? f.lastModified() + f.length() : -1L;
+            if (stamp == cmdStamp) return false;
+            cmdStamp = stamp;
+            if (!f.exists()) return false;
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            byte[] buf = new byte[(int) f.length()];
+            int n = in.read(buf);
+            in.close();
+            String cmd = new String(buf, 0, Math.max(0, n)).trim();
+            if (cmd.length() == 0) return false;
+            // 命令执行后清空，避免下次启动重复触发
+            try {
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f, false);
+                out.close();
+            } catch (Throwable ignored) {
+            }
+            cmdStamp = f.lastModified() + f.length();
+            if ("home".equals(cmd)) {
+                goHome(activity);
+            }
+            return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
 
     // 页面底色由 Python 写进私有目录；Java 侧自己读，不依赖 jnius 调用是否成功。
     // 多个候选路径都试一遍：不同打包方式下 Python 的 ANDROID_PRIVATE 与
@@ -502,6 +554,7 @@ public final class FrogLogSystemBars {
                 if (syncColorFromFile(activity)) {
                     applyNow(activity);
                 }
+                syncCommandFromFile(activity);
                 handler.postDelayed(this, 400L);
             }
         }, 400L);

@@ -68,6 +68,24 @@ def _write_bar_color_file(hex_str: str | None):
             pass
 
 
+def _write_cmd_file(value: str) -> bool:
+    """把一条命令写进应用私有目录；Java 侧每 400ms 检查一次（jnius 不可用时的兜底）。"""
+    ok = False
+    dirs = []
+    for key in ("ANDROID_PRIVATE", "ANDROID_APP_PATH"):
+        d = os.environ.get(key)
+        if d and d not in dirs:
+            dirs.append(d)
+    for d in dirs:
+        try:
+            with open(os.path.join(d, "froglog_cmd.txt"), "w") as f:
+                f.write(value)
+            ok = True
+        except Exception:
+            pass
+    return ok
+
+
 def _android_edge_to_edge(bg_hex: str | None = None, nav_hex: str | None = None):
     """安卓：内容铺到系统栏后面，状态栏与手势条都透出页面底色。
 
@@ -303,9 +321,9 @@ class MainWindow(QMainWindow):
         self.toast_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.toast_label.setAlignment(Qt.AlignCenter)
         toast_shadow = QGraphicsDropShadowEffect(self.toast_label)
-        toast_shadow.setBlurRadius(26)
-        toast_shadow.setOffset(0, 8)
-        toast_shadow.setColor(QColor(0, 0, 0, 50))
+        toast_shadow.setBlurRadius(16)
+        toast_shadow.setOffset(0, 0)
+        toast_shadow.setColor(QColor(0, 0, 0, 32))
         self.toast_label.setGraphicsEffect(toast_shadow)
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
@@ -994,30 +1012,24 @@ class MainWindow(QMainWindow):
         """安卓：把任务切到后台（回桌面），界面原样保留，再次打开还在这一页。"""
         if not _IS_ANDROID:
             return False
+        # 首选 jnius 直接调用注入的 Java 方法（内部会切到主线程）
         try:
             from jnius import autoclass
-            from android.runnable import run_on_ui_thread
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            if activity is not None:
+                autoclass("org.kivy.android.FrogLogSystemBars").goHome(activity)
+                return True
         except Exception:
-            return False
-        try:
-            @run_on_ui_thread
-            def _go():
-                try:
-                    activity = autoclass("org.kivy.android.PythonActivity").mActivity
-                    if activity is not None:
-                        activity.moveTaskToBack(True)
-                except Exception:
-                    pass
-            _go()
-            return True
-        except Exception:
-            return False
+            pass
+        # jnius 不可用：写命令文件，由 Java 轮询执行
+        return _write_cmd_file("home")
 
     def _leave_app(self):
-        """离开 App：安卓退到桌面并保留后台界面，桌面端直接关闭。"""
+        """离开 App：安卓退到桌面并保留后台界面，绝不 quit（否则 p4a 会弹错误框）。"""
         self.store.quest_pause_clock()
         self.store.flush()
-        if self._android_home():
+        if _IS_ANDROID:
+            self._android_home()
             return
         QApplication.instance().quit()
 
@@ -1027,7 +1039,9 @@ class MainWindow(QMainWindow):
         if cur is not None and cur[0] == "review":
             self.exit_review()
             return True
-        if cur is not None and cur[0] in self.nav_buttons:
+        # 只有四个主页面本身才算「最外层」；library 文件夹（带 round_id）等子页面
+        # 复用同一个 key，必须继续走历史返回，不能被两次返回逻辑吞掉。
+        if cur is not None and cur[0] in self.nav_buttons and not cur[1]:
             now = time.monotonic()
             if now - self._exit_press_at <= 2.0:
                 self._exit_press_at = 0.0
@@ -1065,12 +1079,11 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ Toast
     def _style_toast(self):
-        """提示卡片用主题浅色底 + 细边框，不用黑底白字。"""
+        """提示卡片：纯白底 + 四周均匀的轻阴影，不用黑底白字。"""
         t = W.T
         self.toast_label.setStyleSheet(
-            "background:%s;color:%s;border:1px solid %s;border-radius:16px;"
-            "padding:12px 24px;font-size:15px;font-weight:600;"
-            % (t["panel"], t["ink"], t["line"]))
+            "background:#FFFFFF;color:%s;border:none;border-radius:16px;"
+            "padding:12px 24px;font-size:15px;font-weight:600;" % t["ink"])
 
     def _place_toast(self):
         """提示固定在 App 页面正中间。"""
