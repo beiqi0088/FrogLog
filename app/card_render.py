@@ -225,13 +225,14 @@ class CardBox(QWidget):
         p.drawRoundedRect(r, self.radius, self.radius)
         if self.watermark:
             # 结果水印：用矢量画勾/叉，避免字体字形被拉伸变形；
-            # 尺寸固定且比原来更小，在卡片正中（即文字块的居中位置）淡淡地铺一层。
+            # 贴在卡片右上角（尺寸收小，留出边距，不与「回答」标签重叠）。
             kind, color = self.watermark
-            size = min(104.0, min(self.width(), self.height()) * 0.34)
+            size = min(72.0, min(self.width(), self.height()) * 0.34)
             h = size / 2
-            cx, cy = self.width() / 2, self.height() / 2
+            cx = self.width() - 12 - h
+            cy = 12 + h
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(color, max(7.0, size * 0.14),
+            p.setPen(QPen(color, max(5.0, size * 0.13),
                           Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             if kind == "check":
                 path = QPainterPath()
@@ -681,7 +682,7 @@ def build_back(card: dict, pal: dict, picked=None, width=330,
     letters = lambda idx: "、".join("ABCDEFG"[i] for i in idx) or "—"
     ok = bool(answers) and picks == answers
 
-    # 回答卡结果水印：矢量勾/叉，画在卡片正中的文字层下面
+    # 回答卡结果水印：矢量勾/叉，贴在卡片右上角
     box.watermark = ("check" if ok else "cross",
                      QColor(46, 158, 103, 78) if ok else QColor(217, 83, 79, 78))
 
