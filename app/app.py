@@ -14,7 +14,8 @@ from PySide6.QtCore import QEvent, QTimer, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainter, QPalette, QPen)
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                                QStackedWidget, QFrame, QLabel, QApplication,
-                               QButtonGroup, QDialog, QSizePolicy)
+                               QButtonGroup, QDialog, QGraphicsDropShadowEffect,
+                               QSizePolicy)
 
 import widgets as W
 import brand
@@ -299,9 +300,13 @@ class MainWindow(QMainWindow):
 
         self.toast_label = QLabel("", root)
         self.toast_label.hide()
-        self.toast_label.setStyleSheet(
-            "background:rgba(36,39,33,0.92);color:#FBF8F1;border-radius:14px;"
-            "padding:9px 16px;font-size:13px;")
+        self.toast_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.toast_label.setAlignment(Qt.AlignCenter)
+        toast_shadow = QGraphicsDropShadowEffect(self.toast_label)
+        toast_shadow.setBlurRadius(26)
+        toast_shadow.setOffset(0, 8)
+        toast_shadow.setColor(QColor(0, 0, 0, 50))
+        self.toast_label.setGraphicsEffect(toast_shadow)
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self.toast_label.hide)
@@ -360,6 +365,7 @@ class MainWindow(QMainWindow):
         t = theme.theme_tokens(self.theme_id)
         theme.set_font(resolve_family())
         W.set_tokens(t)
+        self._style_toast()
         app = QApplication.instance()
         app.setFont(QFont(theme.FONT, 11))
         app.setStyleSheet(theme.build_qss(t))
@@ -984,8 +990,39 @@ class MainWindow(QMainWindow):
         self.show_page("today")
 
     # ------------------------------------------------- 系统返回键（安卓）
+    def _android_home(self) -> bool:
+        """安卓：把任务切到后台（回桌面），界面原样保留，再次打开还在这一页。"""
+        if not _IS_ANDROID:
+            return False
+        try:
+            from jnius import autoclass
+            from android.runnable import run_on_ui_thread
+        except Exception:
+            return False
+        try:
+            @run_on_ui_thread
+            def _go():
+                try:
+                    activity = autoclass("org.kivy.android.PythonActivity").mActivity
+                    if activity is not None:
+                        activity.moveTaskToBack(True)
+                except Exception:
+                    pass
+            _go()
+            return True
+        except Exception:
+            return False
+
+    def _leave_app(self):
+        """离开 App：安卓退到桌面并保留后台界面，桌面端直接关闭。"""
+        self.store.quest_pause_clock()
+        self.store.flush()
+        if self._android_home():
+            return
+        QApplication.instance().quit()
+
     def handle_back(self) -> bool:
-        """返回键：子页面正常回退；今日/记忆/征途/战果两次返回直接退出。"""
+        """返回键：子页面正常回退；今日/记忆/征途/战果两次返回回桌面。"""
         cur = getattr(self, "_cur_spec", None)
         if cur is not None and cur[0] == "review":
             self.exit_review()
@@ -994,9 +1031,7 @@ class MainWindow(QMainWindow):
             now = time.monotonic()
             if now - self._exit_press_at <= 2.0:
                 self._exit_press_at = 0.0
-                self.store.quest_pause_clock()
-                self.store.flush()
-                QApplication.instance().quit()
+                self._leave_app()
                 return True
             self._exit_press_at = now
             self.toast("再按一次退出")
@@ -1007,6 +1042,9 @@ class MainWindow(QMainWindow):
         return False
 
     def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.ApplicationActivate:
+            # 从后台回来重新计时，避免回到前台后一次返回就被当成第二次。
+            self._exit_press_at = 0.0
         if ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Back:
             modal = QApplication.activeModalWidget()
             if isinstance(modal, QDialog):
@@ -1026,11 +1064,25 @@ class MainWindow(QMainWindow):
         self.go_back()
 
     # ------------------------------------------------------------ Toast
+    def _style_toast(self):
+        """提示卡片用主题浅色底 + 细边框，不用黑底白字。"""
+        t = W.T
+        self.toast_label.setStyleSheet(
+            "background:%s;color:%s;border:1px solid %s;border-radius:16px;"
+            "padding:12px 24px;font-size:15px;font-weight:600;"
+            % (t["panel"], t["ink"], t["line"]))
+
+    def _place_toast(self):
+        """提示固定在 App 页面正中间。"""
+        lb = self.toast_label
+        lb.adjustSize()
+        host = self.root
+        lb.move(max(0, (host.width() - lb.width()) // 2),
+                max(0, (host.height() - lb.height()) // 2))
+
     def toast(self, text: str):
         self.toast_label.setText(text)
-        self.toast_label.adjustSize()
-        w = self.toast_label.width()
-        self.toast_label.move((self.width() - w) // 2, self.height() - 120)
+        self._place_toast()
         self.toast_label.raise_()
         self.toast_label.show()
         self._toast_timer.start(1800)
@@ -1060,5 +1112,4 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         self._sync_bg()
         if self.toast_label.isVisible():
-            w = self.toast_label.width()
-            self.toast_label.move((self.width() - w) // 2, self.height() - 120)
+            self._place_toast()

@@ -67,6 +67,10 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     def _on_state(state):
         active = state in (QScroller.State.Scrolling, QScroller.State.Dragging)
         guard["active"] = active
+        if state == QScroller.State.Scrolling:
+            # 松手后的惯性会继续冲过手指停下的位置，到边界还会来回弹。
+            # 一进入惯性就停住：滑到哪里就是哪里。
+            QTimer.singleShot(0, scroller.stop)
         if active:
             # 只扫当前滚动区里的控件：原先扫整个窗口，控件多时切换滚动状态会卡一下
             for w in area.findChildren(QWidget):
