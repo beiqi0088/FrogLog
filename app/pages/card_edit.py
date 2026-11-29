@@ -244,7 +244,7 @@ class CardEditPage(Page):
         if not hasattr(self, "_ime_timer"):
             # 安卓上 Qt 拿不到键盘矩形，Java 会把键盘高度写进私有目录，这里定时读
             self._ime_timer = QTimer(self)
-            self._ime_timer.setInterval(140)
+            self._ime_timer.setInterval(120)
             self._ime_timer.timeout.connect(self._place_bottom_bar)
         self.add(self.edit_area)
         if hasattr(self, "body"):

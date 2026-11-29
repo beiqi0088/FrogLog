@@ -597,9 +597,50 @@ public final class FrogLogSystemBars {
                     applyNow(activity);
                 }
                 syncCommandFromFile(activity);
-                handler.postDelayed(this, 400L);
+                syncImeInset(activity);
+                handler.postDelayed(this, 300L);
             }
-        }, 400L);
+        }, 300L);
+    }
+
+    // 键盘高度：Qt 在安卓上拿不到 keyboardRectangle。每次轮询都读当前窗口 insets
+    // 并写进私有目录，Python 据此把编辑格式条贴到键盘上沿。
+    // 只装 insets 监听不够稳（Qt 可能把 decor 上的监听替换掉），所以这里主动轮询。
+    private static void syncImeInset(Activity activity) {
+        try {
+            View decor = activity.getWindow().getDecorView();
+            android.view.WindowInsets insets = decor.getRootWindowInsets();
+            int ime = 0;
+            if (insets != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                } else {
+                    ime = insets.getSystemWindowInsetBottom();
+                }
+            }
+            if (ime <= 0) {
+                // 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度
+                android.graphics.Rect r = new android.graphics.Rect();
+                decor.getWindowVisibleDisplayFrame(r);
+                int screenH = decor.getRootView().getHeight();
+                int nav = 0;
+                if (insets != null && Build.VERSION.SDK_INT >= 30) {
+                    nav = insets.getInsets(
+                            android.view.WindowInsets.Type.navigationBars()).bottom;
+                }
+                int diff = screenH - r.bottom - nav;
+                if (diff > screenH * 0.12) {
+                    ime = diff;
+                }
+            }
+            if (ime == lastImeInset) return;
+            lastImeInset = ime;
+            java.io.FileOutputStream out = new java.io.FileOutputStream(
+                    new java.io.File(activity.getFilesDir(), "froglog_ime.txt"), false);
+            out.write(String.valueOf(ime).getBytes("UTF-8"));
+            out.close();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void applyNow(Activity activity) {
