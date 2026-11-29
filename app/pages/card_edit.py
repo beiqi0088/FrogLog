@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import sys
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, QPointF, QRectF, QSize
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
@@ -653,7 +654,7 @@ class CardEditPage(Page):
         # 兜底：Qt/安卓上报的高度为 0，但输入法明确可见 → 用经验高度估算，
         # 保证格式条至少露在键盘上方，不至于整根被键盘盖住。
         if raw_h <= 0 and kb_visible:
-            raw_h = float(H) * 0.38
+            raw_h = float(H) * 0.45
         if raw_h <= 0:
             return 0, None
         # 不同平台/版本报物理像素或逻辑像素，取落在合理区间（屏高 15%~70%）的那个
@@ -670,6 +671,12 @@ class CardEditPage(Page):
                 top = int(round(ky))
         return kb_h, top
 
+    @staticmethod
+    def _is_android() -> bool:
+        return (sys.platform == "android"
+                or bool(os.environ.get("ANDROID_PRIVATE")
+                        or os.environ.get("ANDROID_ARGUMENT")))
+
     def _place_bottom_bar(self, *_):
         """无键盘时格式条贴近页面底部；有键盘时贴到键盘上沿，正文随之缩短。"""
         bar = getattr(self, "bottom_bar", None)
@@ -684,6 +691,10 @@ class CardEditPage(Page):
         try:
             h = bar.height()
             gap = 8
+            # 输入法自带的工具条（表情/剪贴板那一行）不一定算进 ime insets，
+            # 只贴键盘上沿会正好被它盖住。这里再额外抬高一段，让格式条完整可见；
+            # 正文也随之下边距变大、缩短，给格式条留出位置。
+            toolbar_lift = 56 if self._is_android() else 0
             # 键盘收起：格式条离页面底 12px，编辑卡片撑满上方空间，不留大片空白。
             top = self.height() - h - 12
             try:
@@ -692,7 +703,7 @@ class CardEditPage(Page):
                     if kb_top is None:
                         # 窗口是 edge-to-edge，页面底边就是屏幕底，键盘上沿 = 页面高 - 键盘高。
                         kb_top = self.height() - kb_h
-                    top = kb_top - h - gap
+                    top = kb_top - h - gap - toolbar_lift
             except Exception:
                 pass
             top = max(8, min(top, self.height() - h - 12))
