@@ -610,33 +610,72 @@ public final class FrogLogSystemBars {
         }, 300L);
     }
 
-    // 键盘高度：Qt 在安卓上拿不到 keyboardRectangle。每次轮询都读当前窗口 insets
-    // 并写进私有目录，Python 据此把编辑格式条贴到键盘上沿。
-    // 只装 insets 监听不够稳（Qt 可能把 decor 上的监听替换掉），所以这里主动轮询。
+    // 真实屏幕物理高度（edge-to-edge 下 getRootView 高度也是整屏，显式取更稳）。
+    private static int realScreenHeight(Activity activity) {
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            return dm.heightPixels;
+        } catch (Throwable t) {
+            try {
+                return activity.getResources().getDisplayMetrics().heightPixels;
+            } catch (Throwable t2) {
+                return 0;
+            }
+        }
+    }
+
+    // 键盘高度：Qt 在安卓上拿不到 keyboardRectangle。每次轮询都用多种方法量当前
+    // 键盘高度并写进私有目录 / 静态字段，Python 据此把编辑格式条贴到键盘上沿。
+    // 只装 insets 监听不够稳（Qt 可能把 decor 上的监听替换掉），所以这里主动轮询；
+    // 多种方法取最大，避免某一机型上 Type.ime() 或可见区域返回 0 导致格式条被键盘盖住。
     private static void syncImeInset(Activity activity) {
         try {
+            int screenH = realScreenHeight(activity);
+            if (screenH <= 0) return;
             View decor = activity.getWindow().getDecorView();
-            android.view.WindowInsets insets = decor.getRootWindowInsets();
             int ime = 0;
-            if (insets != null) {
-                if (Build.VERSION.SDK_INT >= 30) {
-                    ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-                } else {
-                    ime = insets.getSystemWindowInsetBottom();
+            // 方法 A：InputMethodManager 直接报当前输入法窗口可见高度（API 30+，最准）。
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager)
+                                    activity.getSystemService(Activity.INPUT_METHOD_SERVICE);
+                    if (imm != null && imm.isActive()) {
+                        int h = imm.getInputMethodWindowVisibleHeight();
+                        if (h > screenH * 0.12 && h < screenH * 0.85) ime = h;
+                    }
+                } catch (Throwable ignored) {
                 }
             }
-            if (ime <= 0) {
-                // 旧式兜底：可见区域底部到屏幕底的距离就是键盘高度。
-                // 不要再减导航栏：窗口 edge-to-edge，手势条本来就在键盘区域内，
-                // 再减一次会让键盘高度偏小，格式条下半截被键盘盖住。
+            // 方法 B：Type.ime() 插入量
+            try {
+                android.view.WindowInsets insets = decor.getRootWindowInsets();
+                if (insets != null) {
+                    int v;
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        v = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                    } else {
+                        v = insets.getSystemWindowInsetBottom();
+                    }
+                    if (v > ime) ime = v;
+                }
+            } catch (Throwable ignored) {
+            }
+            // 方法 C：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度。
+            // 不要再减导航栏：窗口 edge-to-edge，手势条本来就在键盘区域内，再减一次
+            // 会让键盘高度偏小，格式条下半截被键盘盖住。
+            try {
                 android.graphics.Rect r = new android.graphics.Rect();
                 decor.getWindowVisibleDisplayFrame(r);
-                int screenH = decor.getRootView().getHeight();
                 int diff = screenH - r.bottom;
-                if (diff > screenH * 0.12) {
+                if (diff > screenH * 0.12 && diff < screenH * 0.85 && diff > ime) {
                     ime = diff;
                 }
+            } catch (Throwable ignored) {
             }
+            // 合理性保护
+            if (ime > screenH * 0.85) ime = 0;
             imeInset = ime;
             if (ime == lastImeInset) return;
             lastImeInset = ime;

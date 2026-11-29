@@ -29,7 +29,7 @@ ANS_RE = re.compile(r"^(?:正确答案|答案)\s*[:：]\s*([A-Fa-f]+)$")
 
 
 def _ime_px_from_android() -> int:
-    """向安卓窗口要输入法高度（物理像素），取各来源里最大的那个。
+    """向安卓窗口要输入法高度（物理像素），多来源取最大。
 
     Qt 的 keyboardRectangle 在安卓上一直是 0；文件桥接又依赖目录一致，
     所以这里直接用 jnius 读。宁可估高一点（格式条略高）也不能估低（被键盘盖住）。
@@ -37,35 +37,52 @@ def _ime_px_from_android() -> int:
     best = 0
     try:
         from jnius import autoclass
+        # 1) Java 端 300ms 轮询维护的静态字段：不依赖文件目录是否一致，最稳。
+        try:
+            v = int(autoclass("org.kivy.android.FrogLogSystemBars").imeInset)
+            if v > 0:
+                best = max(best, v)
+        except Exception:
+            pass
         activity = autoclass("org.kivy.android.PythonActivity").mActivity
         if activity is None:
-            return 0
-        decor = activity.getWindow().getDecorView()
-        insets = decor.getRootWindowInsets()
-        Type = None
+            return best
+        # 2) InputMethodManager 直接报当前输入法窗口可见高度（API 30+，最准）。
         try:
-            Type = autoclass("android.view.WindowInsets$Type")
+            IMM = autoclass("android.view.inputmethod.InputMethodManager")
+            imm = activity.getSystemService("input_method")
+            if imm is not None and imm.isActive():
+                h = int(imm.getInputMethodWindowVisibleHeight())
+                if h > 0:
+                    best = max(best, h)
         except Exception:
-            Type = None
-        if insets is not None:
-            if Type is not None:
-                try:
-                    best = max(best, int(insets.getInsets(Type.ime()).bottom))
-                except Exception:
-                    pass
-            else:
-                try:
-                    best = max(best, int(insets.getSystemWindowInsetBottom()))
-                except Exception:
-                    pass
-        # 兜底：可见区域底部到屏幕底的距离
+            pass
+        decor = activity.getWindow().getDecorView()
+        # 真实屏幕物理高度（edge-to-edge 下 getRootView 高度也是整屏，但显式取更稳）。
+        screen_h = 0
+        try:
+            dm = autoclass("android.util.DisplayMetrics")()
+            activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm)
+            screen_h = int(dm.heightPixels)
+        except Exception:
+            screen_h = int(decor.getRootView().getHeight())
+        # 3) Type.ime() 插入量
+        try:
+            insets = decor.getRootWindowInsets()
+            if insets is not None:
+                v = int(insets.getInsets(autoclass(
+                    "android.view.WindowInsets$Type").ime()).bottom)
+                if v > 0:
+                    best = max(best, v)
+        except Exception:
+            pass
+        # 4) 兜底：可见区域底部到真实屏幕底的距离 = 键盘盖住的高度
         try:
             Rect = autoclass("android.graphics.Rect")
             r = Rect()
             decor.getWindowVisibleDisplayFrame(r)
-            h = int(decor.getRootView().getHeight())
-            diff = h - int(r.bottom)
-            if h > 0 and diff > h * 0.12:
+            diff = screen_h - int(r.bottom)
+            if screen_h > 0 and diff > screen_h * 0.12:
                 best = max(best, diff)
         except Exception:
             pass
@@ -259,7 +276,8 @@ class CardEditPage(Page):
         self._apply_line_spacing(124)
         # 载入本身不进撤销栈：打开卡片时撤销/重做都是灰的
         self.text.document().clearUndoRedoStacks()
-        self.text.setMinimumHeight(240)
+        # 键盘弹起时卡片要能缩得足够矮，给格式条留出完整空间（不被键盘盖住）。
+        self.text.setMinimumHeight(160)
         self.text.setStyleSheet(
             f"QTextEdit{{font-size:17px;line-height:170%;padding:8px 4px;"
             f"background:{W.T['panel']};border:none;border-radius:12px;}}")
@@ -271,7 +289,7 @@ class CardEditPage(Page):
         # ---------------- 编辑区 ----------------
         self.edit_area = QWidget()
         el = QVBoxLayout(self.edit_area)
-        el.setContentsMargins(20, 8, 20, 24)
+        el.setContentsMargins(20, 4, 20, 24)
         el.setSpacing(6)
         el.addWidget(self.text, 1)
 
@@ -295,7 +313,9 @@ class CardEditPage(Page):
             self._ime_timer.timeout.connect(self._place_bottom_bar)
         self.add(self.edit_area)
         if hasattr(self, "body"):
-            self.body.setContentsMargins(0, 4, 0, 0)
+            # 顶栏与编辑卡之间不留空白（去掉原先那条被红框圈出的间距）。
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.body.setSpacing(0)
 
         # 划选的框线画在正文之上（透明、不吃鼠标）
         self._sel_overlay = _SelOverlay(self.text, self)
@@ -337,7 +357,7 @@ class CardEditPage(Page):
         row = QWidget()
         self.top_row = row
         lay = QHBoxLayout(row)
-        lay.setContentsMargins(20, 4, 20, 2)
+        lay.setContentsMargins(20, 4, 20, 0)
         lay.setSpacing(4)
 
         back = W.BackButton(34)
