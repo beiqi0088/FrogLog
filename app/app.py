@@ -591,10 +591,13 @@ class MainWindow(QMainWindow):
     def show_page(self, key: str, **kw):
         self._exit_press_at = 0.0   # 任何主动切页都取消“第二次返回退出”的待命状态
         prev = getattr(self, "_cur_spec", None)
+        # 卡片编辑页会把全局 token 换成卡片模板配色；离开时恢复主题 token。
+        W.set_tokens(theme.theme_tokens(self.theme_id))
         # 计时只认学习页：离开就自动暂停，进来就接着跑（开关只负责武装任务）
-        if prev is not None and prev[0] == "review" and key != "review":
-            self.store.quest_pause_clock()
-            self.set_chrome_bg(None)   # 退出复习页：系统栏恢复主题深色
+        if prev is not None and prev[0] in ("review", "card_edit") and key != prev[0]:
+            if prev[0] == "review":
+                self.store.quest_pause_clock()
+            self.set_chrome_bg(None)   # 退出这些页面：系统栏恢复主题深色
         if key == "review":
             self.store.quest_start_clock()
         if prev is not None and not self._nav_back and prev != (key, dict(kw)):

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFrame, QGrid
 
 import card_render as CR
 import formatting as F
+import theme
 import widgets as W
 from core import DEFAULT_EASE, now_ms, uid
 from pages.base import Page, label
@@ -255,6 +256,12 @@ class CardEditPage(Page):
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.timeout.connect(self._refresh_preview)
+
+        # 编辑/预览页跟随卡片模板配色：整页用模板背景色，卡片和工具栏用白色，
+        # 强调色用模板自带的主色。这样切换模板时整页颜色一起变，不会出现多种底色。
+        self._ui_tokens = self._template_tokens()
+        W.set_tokens(self._ui_tokens)
+        self.app.set_chrome_bg(CR.palette(self._template_key())["page"])
 
         # ---------------- 顶栏 ----------------
         self.text = QTextEdit()
@@ -929,6 +936,35 @@ class CardEditPage(Page):
         key = deck.get("template") or self.store.settings.get("default_template") or "sky"
         return key if key in CR.TEMPLATES else "sky"
 
+    def _template_tokens(self) -> dict:
+        """由卡片模板派生一套页面配色：模板底色 + 白色卡片 + 模板主色强调。"""
+        pal = CR.palette(self._template_key())
+        base = dict(theme.theme_tokens(getattr(self.app, "theme_id", theme.DEFAULT_THEME)))
+        page = pal["page"]
+        fg = pal.get("fg") or base["ink"]
+        label = pal.get("label") or base["brand"]
+        label2 = pal.get("hlabel") or QColor(label).darker(115).name()
+        base.update({
+            "page": page,
+            "paper": theme._mix(fg, page, 0.94).name(),
+            "paper2": theme._mix(fg, page, 0.88).name(),
+            "panel": "#FFFFFF",
+            "line": theme._mix(fg, "#FFFFFF", 0.85).name(),
+            "ink": fg,
+            "ink2": theme._mix(fg, "#FFFFFF", 0.45).name(),
+            "ink3": theme._mix(fg, "#FFFFFF", 0.65).name(),
+            "brand": label,
+            "brand2": label2,
+            "brand_soft": theme._mix(label, "#FFFFFF", 0.85).name(),
+            "deep": page,
+        })
+        return base
+
+    def paintEvent(self, e):
+        # 页面底色直接用卡片模板底色，和系统栏、预览纸张保持同一个颜色。
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(CR.palette(self._template_key())["page"]))
+
     def _preview_header(self) -> QWidget:
         """预览顶部：左侧「更换模板」，右侧当前模板名。"""
         host = QWidget()
@@ -1096,11 +1132,12 @@ class CardEditPage(Page):
             self.app.toast("请先选中要改字号的文字")
             return
         m = QMenu(self)
+        t = getattr(self, "_ui_tokens", W.T)
         m.setStyleSheet(
-            f"QMenu{{background:{W.T['panel']};border:1px solid {W.T['line']};"
+            f"QMenu{{background:{t['panel']};border:1px solid {t['line']};"
             f"border-radius:10px;padding:4px;}}"
             f"QMenu::item{{padding:7px 22px;border-radius:7px;font-size:13.5px;}}"
-            f"QMenu::item:selected{{background:{W.T['brand_soft']};color:{W.T['brand']};}}")
+            f"QMenu::item:selected{{background:{t['brand_soft']};color:{t['brand']};}}")
         for label, pt in (("小", 10.0), ("标准", F.FONT_BASE_PT),
                           ("大", 16.0), ("特大", 20.0)):
             act = m.addAction(label)
