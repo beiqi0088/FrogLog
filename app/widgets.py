@@ -45,15 +45,27 @@ class _ViewportPin(QObject):
         self._home = vp.pos()
         self._busy = False
         vp.installEventFilter(self)
+        # 兜底定时器：哪怕事件被跳过（QScroller 可能绕开事件直接 setGeometry），
+        # 每帧也强制拉回，绝不允许 overshoot 被渲染出来。
+        self._tick = QTimer(self)
+        self._tick.timeout.connect(self._pin)
+        self._tick.start(33)  # ~30fps，足够挡住回弹动画
+
+    def _pin(self):
+        if self._vp.pos() != self._home and not self._busy:
+            self._busy = True
+            try:
+                self._vp.move(self._home)
+            finally:
+                self._busy = False
 
     def eventFilter(self, obj, ev):
-        if obj is self._vp and ev.type() == QEvent.Type.Move and not self._busy:
-            if self._vp.pos() != self._home:
-                self._busy = True
-                try:
-                    self._vp.move(self._home)
-                finally:
-                    self._busy = False
+        if obj is self._vp:
+            if ev.type() in (QEvent.Type.Move, QEvent.Type.GeometryChange):
+                self._pin()
+            elif ev.type() == QEvent.Type.Paint:
+                # paint 前最后检查——绝不让任何 overshoot 被画到屏幕上
+                self._pin()
         return False
 
 
@@ -70,10 +82,31 @@ class _OvershootGuard(QObject):
     def __init__(self, area: QScrollArea):
         super().__init__(area)
         self._area = area
-        vp = area.viewport()
-        if vp is not None:
-            # 后装的事件过滤器先执行，能赶在 QAbstractScrollArea 自己的过滤器前拦截。
-            vp.installEventFilter(self)
+        self._vp = area.viewport()
+        if self._vp is None:
+            return
+        # 双保险：area 和 viewport 都装 filter
+        # QScroller 发 QScrollEvent 给 grabGesture 的 target（viewport），
+        # 但 Qt 内部也可能在 area 层面处理——两边都装就不会漏。
+        area.installEventFilter(self)
+        self._vp.installEventFilter(self)
+        # 滚动条到边界立刻 stop scroller（只在 Scrolling 状态）
+        bar = area.verticalScrollBar()
+        if bar is not None:
+            bar.valueChanged.connect(self._on_bar_value)
+
+    def _on_bar_value(self, value):
+        bar = self._area.verticalScrollBar()
+        if bar is None:
+            return
+        scroller = QScroller.scroller(self._vp)
+        if scroller is None:
+            return
+        # 只在 Scrolling（松手后的惯性）状态 stop
+        # Dragging（手指按住）状态不 stop，让用户能反向拖回
+        if scroller.state() == QScroller.State.Scrolling:
+            if value <= bar.minimum() or value >= bar.maximum():
+                scroller.stop()
 
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Type.Scroll and isinstance(ev, QScrollEvent):
@@ -83,6 +116,7 @@ class _OvershootGuard(QObject):
                     self._area.verticalScrollBar().setValue(int(ev.contentPos().y()))
                 except RuntimeError:
                     return False
+                # 吃掉事件，不让 Qt 按 overshootDistance 移动 viewport
                 return True
         return False
 
