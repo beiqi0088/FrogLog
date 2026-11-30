@@ -1741,9 +1741,10 @@ class RateBar(QFrame):
 
     # ---- 统计行 ----
     def set_stats(self, widget):
+        # 统计靠右：左边留白，右边贴齐卡片右内边距
         self._stats = widget
-        self._head.addWidget(widget, 0, Qt.AlignLeft)
         self._head.addStretch(1)
+        self._head.addWidget(widget, 0, Qt.AlignRight)
 
     # ---- 显示/隐藏四档 ----
     def set_segments_visible(self, on: bool):
