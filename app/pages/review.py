@@ -580,8 +580,8 @@ class ReviewPage(QWidget):
             if host is None or host.width() <= 0:
                 wm.hide()
                 return
-            x = host.x() + host.width() - wm.width() - 18
-            y = host.y() + 14
+            x = host.x() + host.width() - wm.width() - 10
+            y = host.y() + 6
         except RuntimeError:      # 旧 host 已被 deleteLater 回收
             wm.hide()
             return
