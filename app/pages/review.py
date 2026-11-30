@@ -389,6 +389,7 @@ class StatsChip(QWidget):
         super().__init__(parent)
         self._pressed = False
         self._bg: str | None = None
+        self.flat = False        # True：不画自己的胶囊底（嵌在评分卡里用）
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("卡片操作：加入练习 / 编辑 / 暂停 / 搁置 / 撤销")
 
@@ -413,6 +414,8 @@ class StatsChip(QWidget):
         super().mouseReleaseEvent(e)
 
     def paintEvent(self, e):
+        if self.flat:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setPen(Qt.NoPen)
@@ -1104,33 +1107,26 @@ class ReviewPage(QWidget):
             return
         W.clear_layout(self.bottom_lay)
 
-        acts = QWidget()
-        al = QHBoxLayout(acts)
-        al.setContentsMargins(0, 0, 0, 0)
-        al.setSpacing(8)
-        al.addStretch(1)
         self._stat_lbs = {}
         chip = StatsChip()
+        chip.flat = True
         cl = QHBoxLayout(chip)
-        cl.setContentsMargins(12, 4, 12, 4)
+        cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(10)
         for i, (key, name) in enumerate((("new", "新"), ("learn", "学"), ("review", "复"))):
             if i:
-                sep = QFrame()
-                sep.setFixedSize(1, 10)
-                sep.setStyleSheet(f"background:{W.T['line']};")
+                sep = QLabel("·")
+                sep.setStyleSheet(f"background:transparent;color:{W.T['ink3']};"
+                                 "font-size:11px;")
                 cl.addWidget(sep, 0, Qt.AlignVCenter)
-            lb = QLabel(f"{name} 0")
-            lb.setStyleSheet(f"font-size:13px;font-weight:700;letter-spacing:0.2px;"
-                             f"color:{W.T['ink3']};")
+            lb = QLabel("")
+            lb.setTextFormat(Qt.RichText)
+            lb.setStyleSheet("background:transparent;")
             cl.addWidget(lb, 0, Qt.AlignVCenter)
             self._stat_lbs[key] = (name, lb)
         chip.clicked.connect(
             lambda: self._open_menu(chip, self._current_card))
-        al.addWidget(chip, 0, Qt.AlignCenter)
-        al.addStretch(1)
         self._stat_chip = chip
-        self.bottom_lay.addWidget(acts)
 
         # 翻面/提交/评分三态共用一个固定高度容器：高度取三者最高（评分态），
         # 这样「显示答案」前后底部底色高度一致，卡片区不会跟着上下跳。
@@ -1165,6 +1161,7 @@ class ReviewPage(QWidget):
 
         # 4 档合成一张纸感评分条（无阴影）：彩色主文字 + 同色系浅底间隔胶囊
         rates = W.RateBar(RATE_DEFS)
+        rates.set_stats(chip)
         rates.rated.connect(self._rate)
         self._rate_btns = rates.buttons
         self._rate_box = rates
@@ -1202,10 +1199,13 @@ class ReviewPage(QWidget):
             counts[self._kind(c)] += 1
         cur = self._kind(card)
         for key, (name, lb) in self._stat_lbs.items():
-            lb.setText(f"{name} {counts[key]}")
-            lb.setStyleSheet(
-                f"font-size:13px;font-weight:700;letter-spacing:0.2px;"
-                f"color:{W.T['brand'] if key == cur else W.T['ink3']};")
+            act = key == cur
+            c_name = W.T["brand"] if act else W.T["ink3"]
+            c_num = W.T["brand"] if act else W.T["ink"]
+            lb.setText(
+                f"<span style='font-size:11px;color:{c_name};'>{name}</span>"
+                f"<span style='font-size:12.5px;font-weight:700;color:{c_num};'>"
+                f"&nbsp;{counts[key]}</span>")
 
         previews = FS.preview(card, now_ms(),
                               cfg=self.store.sched_cfg(card.get("deck_id"),
@@ -1219,7 +1219,7 @@ class ReviewPage(QWidget):
         self._reveal_box.setVisible(typ == "qa" and not ses.get("revealed"))
         self._submit_box.setVisible(typ == "multi" and not ses.get("submitted"))
         self._submit_btn.setEnabled(bool(ses.get("picked")))
-        self._rate_box.setVisible(
+        self._rate_box.set_segments_visible(
             not ((typ == "qa" and not ses.get("revealed"))
                  or (typ == "multi" and not ses.get("submitted"))))
 
@@ -1301,5 +1301,10 @@ class ReviewPage(QWidget):
         self._refresh_card_only()
 
     def _rate(self, idx: int):
+        # 按下时高亮当前档位（下一张卡会重建评分卡，所以只是即时反馈）
+        for i, b in enumerate(getattr(self, "_rate_btns", [])):
+            fn = getattr(b, "set_active", None)
+            if fn:
+                fn(i == idx)
         self.app.rate_card(idx)
 

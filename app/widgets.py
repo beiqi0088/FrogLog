@@ -1628,68 +1628,150 @@ class RatingButton(ClickFrame):
 
 
 class RateSegment(ClickFrame):
-    """评分条里的一段：彩色主文字 + 同色系浅底间隔胶囊，无阴影。"""
+    """评分条里的一段：浅 pastel 底 + 同色系文字；选中变实色白字，无边框无阴影。"""
 
     rated = Signal(int)
+
+    HEIGHT = 48
+    RADIUS = 13
 
     def __init__(self, idx: int, name: str, color: str, pale: str, parent=None):
         super().__init__(parent)
         self.idx = idx
-        self.setObjectName("rateSeg")
-        self.setStyleSheet(
-            "QFrame#rateSeg{background:transparent;border:none;border-radius:12px;}"
-            f"QFrame#rateSeg:hover{{background:{pale};}}")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 8, 6, 8)
-        lay.setSpacing(4)
-        t = QLabel(name)
-        t.setAlignment(Qt.AlignCenter)
-        t.setStyleSheet(
-            f"background:transparent;font-size:15.5px;font-weight:700;color:{color};")
-        lay.addWidget(t)
-        h = QLabel("")
-        h.setFixedHeight(19)
-        h.setAlignment(Qt.AlignCenter)
-        h.setStyleSheet(
-            f"background:{pale};border-radius:9px;color:{color};"
-            "font-size:11.5px;font-weight:700;padding:0 8px;")
-        lay.addWidget(h, 0, Qt.AlignHCenter)
-        self._hint = h
+        self.setFixedHeight(self.HEIGHT)
+        self.setCursor(Qt.PointingHandCursor)
+        self._name = name
+        self._color = QColor(color)
+        self._pale = QColor(pale)
+        self._active = False
+        self._hover = False
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(4, 5, 4, 5)
+        v.setSpacing(0)
+        self._t = QLabel(name)
+        self._t.setAlignment(Qt.AlignCenter)
+        v.addWidget(self._t)
+        self._h = QLabel("")
+        self._h.setAlignment(Qt.AlignCenter)
+        v.addWidget(self._h)
+        self._restyle()
         self.clicked.connect(lambda: self.rated.emit(self.idx))
 
+    # ---- 状态 ----
     def set_hint(self, text: str):
-        self._hint.setText(text)
+        self._h.setText(text)
+
+    def set_active(self, on: bool):
+        self._active = on
+        self._restyle()
+        self.update()
+
+    def _fg(self) -> QColor:
+        if self._active:
+            return QColor("#FFFFFF")
+        return self._color.darker(108)
+
+    def _restyle(self):
+        fg = self._fg().name()
+        self._t.setStyleSheet(
+            f"background:transparent;font-size:15px;font-weight:700;color:{fg};")
+        self._h.setStyleSheet(
+            f"background:transparent;font-size:9.5px;font-weight:700;color:{fg};")
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        fill = QColor(self._color) if self._active else QColor(self._pale)
+        if self._hover and not self._active:
+            fill = fill.darker(103)
+        p.setPen(Qt.NoPen)
+        p.setBrush(fill)
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()),
+                          self.RADIUS, self.RADIUS)
 
 
 class RateBar(QFrame):
-    """整条评分条：一张奶油纸卡 + 4 段 + 细分割线，无阴影。"""
+    """底部评分卡：顶部一行统计，下面四个矮评分块（无分隔线、无阴影）。
+
+    统计行始终显示；四个评分块只在可评分时出现（set_segments_visible）。
+    """
 
     rated = Signal(int)
+
+    HEAD_GAP = 6
 
     def __init__(self, rates, parent=None):
         super().__init__(parent)
         self.setObjectName("rateBar")
-        self.set_bg()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.setSpacing(0)
+        self._bg: str | None = None
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 8, 12, 10)
+        outer.setSpacing(self.HEAD_GAP)
+
+        head = QHBoxLayout()
+        head.setContentsMargins(2, 0, 2, 0)
+        head.setSpacing(8)
+        self._stats = None
+        self._head = head
+        outer.addLayout(head)
+
+        self._seg_host = QWidget()
+        row = QHBoxLayout(self._seg_host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
         self.buttons = []
-        for i, (idx, name, color, pale, _edge, _fg) in enumerate(rates):
+        for idx, name, color, pale, _edge, _fg in rates:
             seg = RateSegment(idx, name, color, pale)
             seg.rated.connect(self.rated)
-            if i:
-                div = QFrame()
-                div.setFixedWidth(1)
-                div.setStyleSheet(f"background:{T['line']};border:none;")
-                lay.addWidget(div)
-            lay.addWidget(seg, 1)
+            row.addWidget(seg, 1)
             self.buttons.append(seg)
+        outer.addWidget(self._seg_host)
+        self._seg_host.setVisible(False)
 
-    def set_bg(self, color: str | None = None):
-        """评分条底色：默认奶油纸卡；复习页会传入加深后的卡片模板底色。"""
-        self.setStyleSheet(
-            f"QFrame#rateBar{{background:{color or T['panel']};border:none;"
-            f"border-radius:18px;}}")
+    # ---- 统计行 ----
+    def set_stats(self, widget):
+        self._stats = widget
+        self._head.addWidget(widget, 0, Qt.AlignLeft)
+        self._head.addStretch(1)
+
+    # ---- 显示/隐藏四档 ----
+    def set_segments_visible(self, on: bool):
+        self._seg_host.setVisible(on)
+        self.updateGeometry()
+        self.update()
+
+    def segments_visible(self) -> bool:
+        return self._seg_host.isVisible()
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        if not self._seg_host.isVisible():
+            # 未评分时也按完整高度算，避免底部区域高度跳动
+            extra = self._seg_host.sizeHint().height() + self.HEAD_GAP
+            return QSize(s.width(), s.height() + extra)
+        return s
+
+    def set_bg(self, color: str | None):
+        self._bg = color
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self._bg or T["panel"]))
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 22, 22)
 
 
 class SelectBox(QWidget):
