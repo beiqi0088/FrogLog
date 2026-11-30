@@ -241,7 +241,7 @@ class CardBox(QWidget):
             cx = inner.center().x()
             cy = inner.center().y()
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(color, max(5.0, size * 0.13),
+            p.setPen(QPen(color, max(3.2, size * 0.075),
                           Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             if kind == "check":
                 path = QPainterPath()
