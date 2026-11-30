@@ -326,12 +326,15 @@ class PracticeBolt(QWidget):
         return path
 
     def paintEvent(self, e):
+        if not self._on:
+            # 只有在「主动练习」里才显示这道闪电，未加入时完全不画
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         # 水印：按 32 的原始坐标等比放大到控件尺寸，只画一道半透明闪电
         p.scale(self.width() / 32.0, self.height() / 32.0)
-        col = QColor(W.T["brand"] if self._on else W.T["ink2"])
-        col.setAlpha(135 if self._on else 92)
+        col = QColor(W.T["brand"])
+        col.setAlpha(135)
         p.setPen(Qt.NoPen)
         p.setBrush(col)
         p.drawPath(self._bolt_path())
