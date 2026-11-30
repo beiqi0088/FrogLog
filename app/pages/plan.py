@@ -49,7 +49,6 @@ class PlanPage(Page):
         self.hero("征途", f"今日 {today_n} 次 · 累计 {total} 次 · Lv.{g.get('lv', 1)}",
                   right=self._band_quest())
 
-        self._build_seg()
         self.host = QWidget()
         self.host_lay = QVBoxLayout(self.host)
         self.host_lay.setContentsMargins(0, 0, 0, 0)
@@ -115,11 +114,17 @@ class PlanPage(Page):
 
     # ---------------- 面板 ----------------
     def _mount(self):
+        """不再分「总览 / 数据」：总览内容在上，数据内容接在下面。"""
         W.clear_layout(self.host_lay)
-        self.panel = PANELS[self.tab](self)
+        self.panel = OverviewPanel(self)
         self.host_lay.addWidget(self.panel)
-        if hasattr(self.panel, "build"):
-            self.panel.build()
+        self.panel.build()
+        spacer = QWidget()
+        spacer.setFixedHeight(12)
+        self.host_lay.addWidget(spacer)
+        self.records = RecordsPanel(self)
+        self.host_lay.addWidget(self.records)
+        self.records.build()
 
     def refresh_quest(self, full: bool = False):
         panel = getattr(self, "panel", None)
