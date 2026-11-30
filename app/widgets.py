@@ -75,6 +75,24 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         pass
     scroller.setScrollerProperties(props)
 
+    # 惯性滚到顶/底时立刻停住。
+    # 之前的保护逻辑在“手指还在拖动”时也会误停，导致页面卡死/回弹；
+    # 这里只处理 Scrolling（松手后的惯性）状态：一旦滚动条已经到边界，
+    # 说明这一帧已经到头了，直接 stop，避免 QScroller 继续往外甩再弹回来。
+    # Dragging（手指按住）状态不受影响，顶/底依然可以正常反向拖回。
+    bar = area.verticalScrollBar()
+    if bar is not None:
+        def _stop_at_edge(_value):
+            try:
+                if scroller.state() != QScroller.State.Scrolling:
+                    return
+                v = bar.value()
+                if v <= bar.minimum() or v >= bar.maximum():
+                    scroller.stop()
+            except Exception:
+                pass
+        bar.valueChanged.connect(_stop_at_edge)
+
 
 def enable_touch_scroll_deep(root: QWidget) -> None:
     """把 root 里所有 QScrollArea 都开启手指滚动（幂等）。"""

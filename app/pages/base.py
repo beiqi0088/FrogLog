@@ -46,15 +46,21 @@ class Page(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # 竖向滚动条：子页面显示 4px 细条；四个主 Tab 页不显示。
-        # 注意不能设成 AlwaysOff：Qt 的 QScroller 看到滚动条不可见会判定
-        # “这个区域不能滚”，主页面就完全滑不动了。这里保持 AsNeeded，
-        # 只把条本身设成 4px 全透明，视觉上没有，滚动照常。
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        if not self.SHOW_SCROLLBAR:
-            self.scroll.verticalScrollBar().setStyleSheet(
-                "QScrollBar:vertical{background:transparent;width:4px;margin:0px;}"
-                "QScrollBar::handle:vertical{background:transparent;min-height:0px;}"
+        # 竖向滚动条策略。
+        # 主 Tab 页（SHOW_SCROLLBAR=False）：始终占 2px 宽、但完全透明。
+        #   “始终占位”是关键：若用 AsNeeded，滚动条出现/消失会让视口宽度在
+        #   滚动途中变 2px → 文字重新换行 → 内容高度变化 → 滚动位置被挤动，
+        #   连续滑动时看起来就像页面在回弹。固定占位后视口宽度恒定，不再重排。
+        # 子页面：内容超出一屏后出现 2px 细条，出现后滚动中不会消失。
+        if self.SHOW_SCROLLBAR:
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        else:
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+            bar = self.scroll.verticalScrollBar()
+            bar.setFixedWidth(2)
+            bar.setStyleSheet(
+                "QScrollBar:vertical{background:transparent;width:2px;margin:0px;border:none;}"
+                "QScrollBar::handle:vertical{background:transparent;min-height:0px;border:none;}"
                 "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0px;}"
                 "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}"
             )
