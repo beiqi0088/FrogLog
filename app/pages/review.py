@@ -1219,9 +1219,9 @@ class ReviewPage(QWidget):
         self._reveal_box.setVisible(typ == "qa" and not ses.get("revealed"))
         self._submit_box.setVisible(typ == "multi" and not ses.get("submitted"))
         self._submit_btn.setEnabled(bool(ses.get("picked")))
-        self._rate_box.set_segments_visible(
-            not ((typ == "qa" and not ses.get("revealed"))
-                 or (typ == "multi" and not ses.get("submitted"))))
+        can_rate = not ((typ == "qa" and not ses.get("revealed"))
+                        or (typ == "multi" and not ses.get("submitted")))
+        self._rate_box.setVisible(can_rate)
 
     # ------------------------------------------------------------ 交互
     def _open_menu(self, anchor, card: dict):

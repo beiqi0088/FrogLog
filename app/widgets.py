@@ -1737,7 +1737,6 @@ class RateBar(QFrame):
             row.addWidget(seg, 1)
             self.buttons.append(seg)
         outer.addWidget(self._seg_host)
-        self._seg_host.setVisible(False)
 
     # ---- 统计行 ----
     def set_stats(self, widget):
