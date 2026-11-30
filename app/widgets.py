@@ -36,9 +36,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     if vp is None or vp.property("froglogTouchScroll"):
         return
     vp.setProperty("froglogTouchScroll", True)
-    # 竖向滚动条会从右侧吃掉约 4px，内容区因此左宽右窄；统一常关后
-    # 视口与页面等宽，所有页面的左右边距才能一致（拖动/滚轮滚动不受影响）。
-    area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    # 恢复细滚动条：主题里已把它画成 4px 的浅色条，滚动时给一个位置提示。
+    # 滚动条占的宽度由视口自然扣掉，内容宽度会跟着视口走，左右边距仍对称。
+    area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
 
     scroller = QScroller.scroller(vp)
@@ -54,6 +54,17 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     # 立即分发按下事件；惯性滑动中点按也直接响应，不必先点一次停滚动。
     props.setScrollMetric(metric.MousePressEventDelay, 0.0)
     props.setScrollMetric(metric.MaximumClickThroughVelocity, 1.0)
+    # 对手指速度做平滑，避免每帧速度忽高忽低造成一顿一顿的观感。
+    try:
+        props.setScrollMetric(metric.DragVelocitySmoothingFactor, 0.55)
+    except Exception:
+        pass
+    # 松手后保留惯性，但压低减速度系数，让一次滑动能自然多走一段。
+    try:
+        props.setScrollMetric(metric.DecelerationFactor, 0.09)
+        props.setScrollMetric(metric.MaximumVelocity, 5200.0)
+    except Exception:
+        pass
     # 滚动帧率固定 60，减少拖动时的掉帧卡顿。
     try:
         props.setScrollMetric(metric.FrameRate,
@@ -64,38 +75,22 @@ def enable_touch_scroll(area: QScrollArea) -> None:
 
     bar = area.verticalScrollBar()
     guard = {"last": bar.value(), "maximum": bar.maximum(),
-             "active": False, "restoring": False, "boosting": False}
+             "active": False, "restoring": False}
 
-    # 拖动灵敏度：同样一段手指位移滚动 2.2 倍，单次滑动能看到更多内容；
-    # 松手仍然立刻停住，不会一下飞得过远。
-    gain = 2.2
-
-    # 拖动滚动时清掉悬停高亮：手指划过按钮不会再闪一下深色底。
     def _on_state(state):
         active = state in (QScroller.State.Scrolling, QScroller.State.Dragging)
         guard["active"] = active
-        if state == QScroller.State.Scrolling:
-            # 松手后的惯性会继续冲过手指停下的位置，到边界还会来回弹。
-            # 一进入惯性就停住：滑到哪里就是哪里。
-            QTimer.singleShot(0, scroller.stop)
-        if active:
-            # 只扫当前滚动区里的控件：原先扫整个窗口，控件多时切换滚动状态会卡一下
-            for w in area.findChildren(QWidget):
-                if w.underMouse():
-                    w.setAttribute(Qt.WA_UnderMouse, False)
-                    w.update()
 
     def _on_range(_minimum, maximum):
-        guard["last"] = bar.value()
         guard["maximum"] = maximum
+        guard["last"] = bar.value()
 
     def _on_value(value):
-        if guard["restoring"] or guard["boosting"]:
+        if guard["restoring"]:
             return
         previous, maximum = guard["last"], guard["maximum"]
-        # 已经在底部时，QScroller 在某些 Android 版本会把下一次越界滚动错误地
-        # 发成 value=0。只拦截这种“手势中从最大值一帧跳到 0”的环绕；
-        # 非手势状态下代码主动 setValue(0)（例如列表刷新回顶部）仍可正常执行。
+        # 个别 Android 版本在底部越界时会把下一帧错误地发成 value=0；
+        # 只拦这种“手势中从最大值跳到 0”的环绕，松手惯性不受影响。
         wrapped = (guard["active"] and value == 0 and maximum > 0
                    and previous == maximum and bar.maximum() == maximum)
         if wrapped:
@@ -106,26 +101,8 @@ def enable_touch_scroll(area: QScrollArea) -> None:
             finally:
                 guard["restoring"] = False
             guard["last"] = maximum
-            guard["maximum"] = bar.maximum()
             return
         guard["last"] = value
-        guard["maximum"] = bar.maximum()
-        if not guard["active"] or previous == value:
-            return
-        # 放大拖动幅度：每帧在 QScroller 给出的位移上再补一段，
-        # 手指滑动更少距离就能翻过更多内容。
-        step = value - previous
-        if 0 < abs(step) < 300:
-            extra = int(round(step * (gain - 1)))
-            target = max(bar.minimum(), min(bar.maximum(), value + extra))
-            if target != value:
-                guard["boosting"] = True
-                try:
-                    bar.setValue(target)
-                finally:
-                    guard["boosting"] = False
-                guard["last"] = bar.value()
-                guard["maximum"] = bar.maximum()
 
     scroller.stateChanged.connect(_on_state)
     bar.rangeChanged.connect(_on_range)
@@ -1098,6 +1075,11 @@ class NavButton(QPushButton):
 
     def sizeHint(self):
         return QSize(80, 44)
+
+    def minimumSizeHint(self):
+        # 只画一个图标，窄屏（360dp）下允许压缩到 36px，
+        # 否则 4 个 80px 的按钮会把整窗顶宽，右侧被裁掉。
+        return QSize(36, 44)
 
     def paintEvent(self, e):
         p = QPainter(self)

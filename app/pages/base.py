@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                               QScrollArea)
+                               QScrollArea, QSizePolicy, QLayout)
 
 import theme
 import widgets as W
@@ -22,44 +22,56 @@ class Page(QWidget):
         self.app = app
         self.stationery = self.STATIONERY["*"]
         self.store = app.store
+        # 页面自身不能把窗口顶宽：窄屏（360dp 等）下否则会整页右移、右侧被裁。
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        outer.setSizeConstraint(QLayout.SetNoConstraint)
 
         # 顶部色带固定在滚动区之外：返回 / 标题 / ＋ 不会被滚走
         self.band_host = QWidget()
         self.band_lay = QVBoxLayout(self.band_host)
         self.band_lay.setContentsMargins(0, 0, 0, 0)
         self.band_lay.setSpacing(0)
+        self.band_lay.setSizeConstraint(QLayout.SetNoConstraint)
         self.band_host.hide()
         outer.addWidget(self.band_host)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setMinimumWidth(0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # 竖向滚动条固定在右侧会占掉约 4px 宽度：内容区变窄且右侧边距少一截，
-        # 所有页面看起来都是「左宽右窄」。这里直接常关滚动条（手指拖动靠 QScroller，
-        # 桌面滚轮仍由 QScrollArea 处理），视口与页面等宽，左右边距才能真正对称。
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # 竖向细滚动条常驻可用宽度：滚动条只占 4px，由主题统一画成极细的一条。
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         # 页面自己铺底（顶部淡主题色 → 下方纸色），并标记为不透明：
         # 滚动时 Qt 只需要重绘露出来的那一条，不会把整窗底色重新合成一遍。
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.content = QWidget()
+        self.content.setMinimumWidth(0)
+        # 宽度策略 Ignored：让 QScrollArea 可以把内容压到视口宽度，
+        # 不再被内部控件的最小宽度顶住（这是右侧被裁的直接原因）。
+        self.content.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.content_lay = QVBoxLayout(self.content)
         self.content_lay.setContentsMargins(0, 0, 0, 0)
         self.content_lay.setSpacing(0)
+        # 禁止布局把内容控件的最小宽度写成自己的最小尺寸，否则窗口缩小后
+        # 页面会卡在旧宽度上（例如 364），右侧永远差几个像素。
+        self.content_lay.setSizeConstraint(QLayout.SetNoConstraint)
 
         # 页面正文（浅纸底 + 20px 边距）
         self.body_host = QWidget()
+        self.body_host.setMinimumWidth(0)
         self.body = QVBoxLayout(self.body_host)
         self.body.setContentsMargins(20, 14, 20, 16)
         self.body.setSpacing(12)
         self.body.setAlignment(Qt.AlignTop)
+        self.body.setSizeConstraint(QLayout.SetNoConstraint)
         self.content_lay.addWidget(self.body_host, 1)
         self.scroll.setWidget(self.content)
-        # 不能只依赖 widgetResizable：子控件 minimumSizeHint 稍大于视口时，
-        # QScrollArea 会把 content 撑宽，右侧随即被裁掉（窄屏/安卓字体下尤其明显）。
-        # 视口尺寸变化时强制内容等宽，横向范围就始终为 0。
+        # 视口尺寸变化时把内容的最大宽度跟着视口收缩/放大；只改最大宽度，
+        # 不用固定宽度，避免窗口缩小时被上一次的宽度顶住。
         self.scroll.viewport().installEventFilter(self)
         self._sync_content_width()
         outer.addWidget(self.scroll, 1)
@@ -68,8 +80,10 @@ class Page(QWidget):
         width = self.scroll.viewport().width()
         if width <= 0:
             return
-        if self.content.width() != width or self.content.minimumWidth() != width:
-            self.content.setFixedWidth(width)
+        if self.content.maximumWidth() != width:
+            self.content.setMaximumWidth(width)
+        if self.content.minimumWidth() != 0:
+            self.content.setMinimumWidth(0)
         self.scroll.horizontalScrollBar().setValue(0)
 
     def eventFilter(self, watched, event):

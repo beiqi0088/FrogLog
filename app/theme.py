@@ -109,9 +109,9 @@ def build_qss(t: dict) -> str:
         width: 4px; background: transparent; margin: 0;
     }}
     QScrollBar::handle:vertical {{
-        background: rgba(0, 0, 0, 0.16); border-radius: 2px; min-height: 32px;
+        background: rgba(0, 0, 0, 0.22); border-radius: 2px; min-height: 28px;
     }}
-    QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 0.28); }}
+    QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 0.34); }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
     QScrollBar:horizontal {{ height: 0; background: transparent; }}

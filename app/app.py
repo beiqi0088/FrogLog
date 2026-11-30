@@ -15,7 +15,7 @@ from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainter, QPalette, QPe
 from PySide6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                                QStackedWidget, QFrame, QLabel, QApplication,
                                QButtonGroup, QDialog, QGraphicsDropShadowEffect,
-                               QSizePolicy)
+                               QSizePolicy, QLayout)
 
 import widgets as W
 import brand
@@ -275,33 +275,52 @@ class MainWindow(QMainWindow):
         root.setObjectName("root")
         self.root = root
         self.setCentralWidget(root)
+        # QMainWindow 的内部布局默认会把窗口最小宽度写成内容最小宽度
+        # （底部 4 个导航按钮约 364px），窄屏 360dp 时窗口被顶宽，右侧就被裁掉。
+        # 关闭这个约束，并显式给窗口一个可收缩的最小宽度。
+        win_lay = self.layout()
+        if win_lay is not None:
+            win_lay.setSizeConstraint(QLayout.SetNoConstraint)
+        if _IS_ANDROID:
+            self.setMinimumSize(0, 0)
+        else:
+            self.setMinimumSize(380, 700)
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        outer.setSizeConstraint(QLayout.SetNoConstraint)
+        root.setMinimumWidth(0)
         self.root_layout = outer
 
         self.column = QWidget()
         self.column.setObjectName("phoneColumn")
+        self.column.setMinimumWidth(0)
         col = QVBoxLayout(self.column)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
+        col.setSizeConstraint(QLayout.SetNoConstraint)
 
         self.stack = QStackedWidget()
+        self.stack.setMinimumWidth(0)
         col.addWidget(self.stack, 1)
 
         self.nav = QFrame()
         self.nav.setFixedHeight(44)
+        self.nav.setMinimumWidth(0)
         self.nav.setObjectName("navFrame")
         nav_outer = QHBoxLayout(self.nav)
         nav_outer.setContentsMargins(12, 0, 12, 0)
         nav_outer.setSpacing(0)
+        nav_outer.setSizeConstraint(QLayout.SetNoConstraint)
         self.nav_bar = QFrame()
+        self.nav_bar.setMinimumWidth(0)
         self.nav_bar.setObjectName("navBar")
         self.nav_bar.setStyleSheet("QFrame#navBar{background:transparent;border:none;}")
         nav_lay = QHBoxLayout(self.nav_bar)
         nav_lay.setContentsMargins(4, 0, 4, 0)
         nav_lay.setSpacing(4)
         nav_lay.setAlignment(Qt.AlignCenter)
+        nav_lay.setSizeConstraint(QLayout.SetNoConstraint)
         nav_outer.addWidget(self.nav_bar)
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
