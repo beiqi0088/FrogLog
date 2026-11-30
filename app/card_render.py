@@ -214,7 +214,8 @@ class CardBox(QWidget):
         self.body.setSpacing(0)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self._shadow_rgb = shadow_rgb
-        self.watermark = None   # (文字, 颜色)，在圆角底之后画
+        self.watermark = None   # ("check"/"cross", 颜色)，在圆角底之后画
+        self.watermark_host = None   # 水印参考控件（解析正文），尺寸随它变化
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -224,13 +225,21 @@ class CardBox(QWidget):
         p.setBrush(_q(self.bg))
         p.drawRoundedRect(r, self.radius, self.radius)
         if self.watermark:
-            # 结果水印：用矢量画勾/叉，避免字体字形被拉伸变形；
-            # 贴在卡片右上角（尺寸收小，留出边距，不与「回答」标签重叠）。
+            # 结果水印：矢量勾/叉，压在解析文字后面。
+            # 尺寸跟着文字区域变：短解析小一点，长解析大一点，但始终在正文内。
             kind, color = self.watermark
-            size = min(72.0, min(self.width(), self.height()) * 0.34)
+            host = self.watermark_host
+            if host is not None and host.width() > 0 and host.height() > 0:
+                g = host.geometry()
+                area = QRectF(g)
+            else:
+                area = QRectF(12, 44, self.width() - 24, self.height() - 60)
+            inner = area.adjusted(4, 2, -4, -2)
+            size = min(inner.width() * 0.92, inner.height() * 1.55)
+            size = max(44.0, min(size, 260.0))
             h = size / 2
-            cx = self.width() - 12 - h
-            cy = 12 + h
+            cx = inner.center().x()
+            cy = inner.center().y()
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(color, max(5.0, size * 0.13),
                           Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -706,8 +715,10 @@ def build_back(card: dict, pal: dict, picked=None, width=330,
     box.body.addWidget(row)
 
     if card.get("analysis"):
-        box.body.addWidget(_body(card["analysis"], pal, width - 32, "back", 17, False, 1.65,
-                                 on_mask, mask_shown))
+        body = _body(card["analysis"], pal, width - 32, "back", 17, False, 1.65,
+                     on_mask, mask_shown)
+        box.body.addWidget(body)
+        box.watermark_host = body      # 水印跟着解析正文的大小/位置走
     return box
 
 
