@@ -350,9 +350,14 @@ class OverviewPanel(Panel):
         num.setStyleSheet(f"font-size:27px;font-weight:700;color:{W.T['brand']};")
         ev.addWidget(num)
         ev.addStretch(1)
+        eaten.setFixedWidth(66)
         sl.addWidget(eaten, 0, Qt.AlignTop)
         self.slime = Slime(152, idx, cur[2])
         sl.addWidget(self.slime, 1, Qt.AlignHCenter)
+        # 右侧补同宽空白，让史莱姆真正居中于卡片（不被左侧数字挤偏）
+        balance = QWidget()
+        balance.setFixedWidth(66)
+        sl.addWidget(balance, 0)
         card.body.addWidget(stage)
 
         if nxt:
