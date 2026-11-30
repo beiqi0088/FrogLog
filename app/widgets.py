@@ -1709,7 +1709,7 @@ class RateBar(QFrame):
 
     rated = Signal(int)
 
-    HEAD_GAP = 4
+    HEAD_GAP = 12
 
     def __init__(self, rates, parent=None):
         super().__init__(parent)
