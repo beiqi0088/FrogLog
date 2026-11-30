@@ -50,7 +50,7 @@ class Page(QWidget):
             self.thin = W.ThinBar(self)
             self.thin.hide()
             self.thin.raise_()
-            self.scroll.verticalScrollBar().valueChanged.connect(self.thin.setValue)
+            self.scroll.verticalScrollBar().valueChanged.connect(self.thin.set_smooth)
             self.scroll.verticalScrollBar().rangeChanged.connect(
                 lambda _lo, _hi: self.thin.setRange(0, max(0, _hi)))
             self.thin.valueChanged.connect(self.scroll.verticalScrollBar().setValue)
@@ -148,7 +148,10 @@ class Page(QWidget):
             return
         r = self.scroll.geometry()
         self.thin.setGeometry(self.width() - 6, r.y() + 4, 4, max(0, r.height() - 8))
-        self.thin.setVisible(self.scroll.verticalScrollBar().maximum() > 0)
+        sb = self.scroll.verticalScrollBar()
+        self.thin.setVisible(sb.maximum() > 0)
+        if sb.maximum() > 0:
+            self.thin.prime(sb.value())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

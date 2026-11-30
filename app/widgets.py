@@ -53,6 +53,40 @@ class ThinBar(QScrollBar):
         self.setStyleSheet("QScrollBar{background:transparent;border:none;}")
         self._drag_off = None
         self._hover = False
+        # 平滑跟随：滚动时把手渐进滑过去，而不是一格一格跳
+        self._smooth = 0.0
+        self._target = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
+        self._smooth_on = False
+
+    # ---------- 平滑跟随 ----------
+    def prime(self, value: int):
+        """显示前先把内部位置对齐，避免第一下滚动从 0 开始滑。"""
+        self._target = float(value)
+        self._smooth = float(value)
+        self._smooth_on = True
+        self._timer.stop()
+
+    def set_smooth(self, value: int):
+        """外部（页面滚动）调用：记录目标值，由定时器缓动过去。"""
+        self._target = float(value)
+        if not self._smooth_on:
+            self.prime(value)
+            self.update()
+            return
+        self._timer.start()
+        self.update()
+
+    def _tick(self):
+        diff = self._target - self._smooth
+        if abs(diff) <= 0.5:
+            self._smooth = self._target
+            self._timer.stop()
+        else:
+            self._smooth += diff * 0.30
+        self.update()
 
     # ---------- 几何 ----------
     def _scrollable(self) -> bool:
@@ -65,7 +99,8 @@ class ThinBar(QScrollBar):
         total = self.maximum() - self.minimum()
         if total <= 0:
             return 0.0
-        frac = (self.value() - self.minimum()) / total
+        cur = self._smooth if self._smooth_on else self.value()
+        frac = (cur - self.minimum()) / total
         return self._span() * max(0.0, min(1.0, frac))
 
     def _thumb_rect(self) -> QRectF:
