@@ -54,6 +54,8 @@ class Page(QWidget):
             self.scroll.verticalScrollBar().rangeChanged.connect(
                 lambda _lo, _hi: self.thin.setRange(0, max(0, _hi)))
             self.thin.valueChanged.connect(self.scroll.verticalScrollBar().setValue)
+            self.scroll.verticalScrollBar().rangeChanged.connect(
+                lambda _lo, _hi: self._sync_thin())
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
         # 无边框：视口原点固定为 (0,0)，配合 _ViewportPin 才能正确复位。
@@ -79,7 +81,11 @@ class Page(QWidget):
         #   滚动途中变 2px → 文字重新换行 → 内容高度变化 → 滚动位置被挤动，
         #   连续滑动时看起来就像页面在回弹。固定占位后视口宽度恒定，不再重排。
         # 子页面：4px 自绘条，始终占位；不能滚时 ThinBar 自己什么都不画。
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        if self.SHOW_SCROLLBAR:
+            # 子页面用自绘浮层细条，原生滚动条必须彻底关掉，不占布局宽度
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        else:
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         if not self.SHOW_SCROLLBAR:
             bar = self.scroll.verticalScrollBar()
             bar.setFixedWidth(2)
@@ -136,15 +142,21 @@ class Page(QWidget):
             self._sync_content_width()
         return super().eventFilter(watched, event)
 
+    def _sync_thin(self):
+        """浮层细滚动条：贴右侧留白、不占布局，能否滚动决定显示。"""
+        if getattr(self, "thin", None) is None:
+            return
+        r = self.scroll.geometry()
+        self.thin.setGeometry(self.width() - 6, r.y() + 4, 4, max(0, r.height() - 8))
+        self.thin.setVisible(self.scroll.verticalScrollBar().maximum() > 0)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if getattr(self, "thin", None) is not None:
-            r = self.scroll.geometry()
-            self.thin.setGeometry(self.width() - 6, r.y() + 4, 4, max(0, r.height() - 8))
-            self.thin.setVisible(bool(self.scroll.verticalScrollBar().maximum() > 0))
+        self._sync_thin()
 
     def on_show(self):
         self.build()
+        self._sync_thin()
         self._sync_content_width()
 
     def build(self):
