@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QGraphicsOpacityEffect, QHBoxLayout, QLabel,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 import widgets as W
+from slime import Slime
 
 from core import day_str, prev_day_str
 from pages.insights import activity_row
@@ -189,28 +190,6 @@ class OverviewPanel(Panel):
         self.q_hint.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
         card.body.addWidget(self.q_hint)
 
-        # 今日吃掉青蛙数量：放进今日任务卡，不再单独用「吃掉那只青蛙」卡
-        lt = time.localtime()
-        today_key = (lt.tm_year, lt.tm_yday)
-        today_frogs = 0
-        for c in self.store.checkins:
-            ct = time.localtime((c.get("at") or 0) / 1000)
-            if (ct.tm_year, ct.tm_yday) == today_key:
-                today_frogs += int(c.get("frogs") or 1)
-        frog_row = QWidget()
-        fr = QHBoxLayout(frog_row)
-        fr.setContentsMargins(0, 2, 0, 0)
-        fr.setSpacing(10)
-        fr.addWidget(W.FrogMascot(34, "green"), 0, Qt.AlignVCenter)
-        cap = QLabel("今日已吃")
-        cap.setStyleSheet(f"font-size:12.5px;color:{W.T['ink3']};")
-        fr.addWidget(cap)
-        num = QLabel(f"{today_frogs}<span style='font-size:13px;color:{W.T['ink3']};'> 只</span>")
-        num.setTextFormat(Qt.RichText)
-        num.setStyleSheet(f"font-size:25px;font-weight:700;color:{W.T['brand']};")
-        fr.addWidget(num, 1)
-        card.body.addWidget(frog_row)
-
         self.body.addWidget(card)
         self.paint_quest()
 
@@ -346,8 +325,35 @@ class OverviewPanel(Panel):
         hl.addWidget(link, 0, Qt.AlignVCenter)
         card.body.addWidget(head)
 
-        mon = W.Monster(118, cur[2])
-        card.body.addWidget(mon, 0, Qt.AlignHCenter)
+        # 今日已吃 + 史莱姆（数量并入怪物卡，不再占今日任务卡）
+        lt = time.localtime()
+        today_key = (lt.tm_year, lt.tm_yday)
+        today_frogs = 0
+        for c in self.store.checkins:
+            ct = time.localtime((c.get("at") or 0) / 1000)
+            if (ct.tm_year, ct.tm_yday) == today_key:
+                today_frogs += int(c.get("frogs") or 1)
+
+        stage = QWidget()
+        sl = QHBoxLayout(stage)
+        sl.setContentsMargins(0, 2, 0, 0)
+        sl.setSpacing(4)
+        eaten = QWidget()
+        ev = QVBoxLayout(eaten)
+        ev.setContentsMargins(2, 4, 0, 0)
+        ev.setSpacing(0)
+        cap = QLabel("今日已吃")
+        cap.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
+        ev.addWidget(cap)
+        num = QLabel(f"{today_frogs}<span style='font-size:12px;color:{W.T['ink3']};'> 只</span>")
+        num.setTextFormat(Qt.RichText)
+        num.setStyleSheet(f"font-size:27px;font-weight:700;color:{W.T['brand']};")
+        ev.addWidget(num)
+        ev.addStretch(1)
+        sl.addWidget(eaten, 0, Qt.AlignTop)
+        self.slime = Slime(152, idx, cur[2])
+        sl.addWidget(self.slime, 1, Qt.AlignHCenter)
+        card.body.addWidget(stage)
 
         if nxt:
             span = max(1, nxt[1] - cur[1])

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 import widgets as W
 from pages.base import Page
 from pages.journey_panels import MONSTERS, monster_level
+from slime import Slime
 
 
 class MonstersPage(Page):
@@ -44,7 +45,7 @@ class MonstersPage(Page):
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
         rl.setSpacing(10)
-        rl.addWidget(W.Monster(92, cur[2]), 0, Qt.AlignTop)
+        rl.addWidget(Slime(96, idx, cur[2]), 0, Qt.AlignTop)
         info = QVBoxLayout()
         info.setSpacing(4)
         rows = [("已吃青蛙", f"{total} 只"),
@@ -99,8 +100,7 @@ class MonstersPage(Page):
                                  "font-size:10px;font-weight:700;padding:1px 5px;")
                 tl.addWidget(tg)
                 box.body.addWidget(top)
-                box.body.addWidget(W.Monster(40, color, "sleep" if k > idx else "happy"),
-                                   0, Qt.AlignHCenter)
+                box.body.addWidget(Slime(52, k, color), 0, Qt.AlignHCenter)
                 cost = QLabel(f"需要 {need} 只 · 约 {need * 45 // 60} 小时")
                 cost.setAlignment(Qt.AlignCenter)
                 cost.setStyleSheet(f"font-size:10px;color:{W.T['ink3']};")
