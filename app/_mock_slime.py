@@ -167,12 +167,7 @@ def draw_slime(p: QPainter, rect: QRectF, cfg: dict):
     p.drawRect(QRectF(cx - s * 0.30, base - s * 0.10, s * 0.60, s * 0.12))
     p.restore()
 
-    # 背带（斜跨身体）
-    p.setPen(QPen(QColor(92, 64, 44), max(3.0, s * 0.028), Qt.SolidLine, Qt.RoundCap))
-    p.setBrush(Qt.NoBrush)
-    p.drawLine(QPointF(cx + s * 0.195, top + s * 0.50), QPointF(cx - s * 0.175, base - s * 0.115))
-    p.setPen(QPen(QColor(255, 240, 210, 70), 1.1))
-    p.drawLine(QPointF(cx + s * 0.186, top + s * 0.51), QPointF(cx - s * 0.166, base - s * 0.105))
+    # 前面不画背带，装备只从背后露出来
 
     # 高光
     p.setPen(Qt.NoPen)
