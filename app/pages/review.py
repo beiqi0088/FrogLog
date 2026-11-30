@@ -301,7 +301,7 @@ class PracticeBolt(QWidget):
     def __init__(self, on: bool = False, parent=None):
         super().__init__(parent)
         self._on = bool(on)
-        self.setFixedSize(40, 40)
+        self.setFixedSize(56, 56)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setToolTip("已加入主动练习" if self._on else "未加入主动练习（点底部计数胶囊可加入）")
 
@@ -330,8 +330,8 @@ class PracticeBolt(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         # 水印：按 32 的原始坐标等比放大到控件尺寸，只画一道半透明闪电
         p.scale(self.width() / 32.0, self.height() / 32.0)
-        col = QColor(W.T["brand"] if self._on else W.T["ink3"])
-        col.setAlpha(105 if self._on else 46)
+        col = QColor(W.T["brand"] if self._on else W.T["ink2"])
+        col.setAlpha(135 if self._on else 92)
         p.setPen(Qt.NoPen)
         p.setBrush(col)
         p.drawPath(self._bolt_path())
