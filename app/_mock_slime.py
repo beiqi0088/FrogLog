@@ -118,35 +118,115 @@ def draw_slime(p: QPainter, rect: QRectF, cfg: dict):
     p.setBrush(Qt.NoBrush)
     p.drawArc(QRectF(cx - s * 0.20, base - s * 0.30, s * 0.40, s * 0.30), 300 * 16, 90 * 16)
 
-    # ---------- 表情 ----------
+    # ---------- 表情（每个等级都不一样） ----------
     ey = top + s * 0.36
-    for sx in (-1, 1):
-        ex = cx + sx * s * 0.075
+    mood = cfg["mood"]
+
+    def blush(alpha=62):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 150, 150, alpha))
+        for sx in (-1, 1):
+            p.drawEllipse(QPointF(cx + sx * s * 0.135, ey + s * 0.045), s * 0.030, s * 0.017)
+
+    if mood == "calm":
+        # Lv1：呆萌圆眼 + 小圆嘴
+        blush(50)
+        for sx in (-1, 1):
+            ex = cx + sx * s * 0.078
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FBFDFB"))
+            p.drawEllipse(QPointF(ex, ey), s * 0.042, s * 0.048)
+            p.setBrush(QColor("#22312A"))
+            p.drawEllipse(QPointF(ex, ey + s * 0.004), s * 0.026, s * 0.032)
+            p.setBrush(QColor(255, 255, 255, 240))
+            p.drawEllipse(QPointF(ex + s * 0.010, ey - s * 0.014), s * 0.010, s * 0.011)
+            p.setBrush(QColor(255, 255, 255, 150))
+            p.drawEllipse(QPointF(ex - s * 0.008, ey + s * 0.016), s * 0.005, s * 0.005)
+        p.setPen(QPen(QColor("#2A3A31"), max(1.3, s * 0.011)))
+        p.setBrush(QColor("#3A4A40"))
+        p.drawEllipse(QPointF(cx, ey + s * 0.075), s * 0.017, s * 0.021)
+
+    elif mood == "happy":
+        # Lv2：弯弯笑眼 + 张嘴大笑 + 小舌头
+        blush(78)
+        for sx in (-1, 1):
+            ex = cx + sx * s * 0.080
+            p.setPen(QPen(QColor("#22312A"), max(1.8, s * 0.015), Qt.SolidLine, Qt.RoundCap))
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(QRectF(ex - s * 0.042, ey - s * 0.020, s * 0.084, s * 0.052),
+                      20 * 16, 140 * 16)
+        mouth = QPainterPath()
+        mouth.moveTo(cx - s * 0.052, ey + s * 0.050)
+        mouth.quadTo(cx, ey + s * 0.115, cx + s * 0.052, ey + s * 0.050)
+        mouth.quadTo(cx, ey + s * 0.070, cx - s * 0.052, ey + s * 0.050)
+        p.setPen(QPen(QColor("#22312A"), max(1.2, s * 0.010)))
+        p.setBrush(QColor("#4A2A2C"))
+        p.drawPath(mouth)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#E98C8C"))
+        p.drawEllipse(QPointF(cx, ey + s * 0.085), s * 0.020, s * 0.010)
+
+    elif mood == "smug":
+        # Lv3：半眯眼 + 挑眉 + 斜嘴坏笑
+        blush(58)
+        for sx in (-1, 1):
+            ex = cx + sx * s * 0.080
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FBFDFB"))
+            p.drawEllipse(QRectF(ex - s * 0.040, ey - s * 0.032, s * 0.080, s * 0.056))
+            p.setBrush(QColor("#22312A"))
+            p.drawEllipse(QPointF(ex + sx * s * 0.004, ey + s * 0.002), s * 0.022, s * 0.026)
+            # 上眼皮压住一半（裁剪在眼白里，避免出现色块边）
+            eye_path = QPainterPath()
+            eye_path.addEllipse(QRectF(ex - s * 0.040, ey - s * 0.032, s * 0.080, s * 0.056))
+            p.save()
+            p.setClipPath(eye_path)
+            p.setBrush(QColor(cfg["body"]))
+            p.drawRect(QRectF(ex - s * 0.046, ey - s * 0.056, s * 0.092, s * 0.042))
+            p.restore()
+            p.setPen(QPen(QColor("#22312A"), max(1.4, s * 0.012), Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(ex - s * 0.040, ey - s * 0.014), QPointF(ex + s * 0.040, ey - s * 0.012))
+            p.setPen(QPen(QColor("#22312A"), max(1.6, s * 0.013), Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(ex - sx * s * 0.044, ey - s * 0.060),
+                       QPointF(ex + sx * s * 0.030, ey - s * 0.048))
+        p.setPen(QPen(QColor("#22312A"), max(1.5, s * 0.012), Qt.SolidLine, Qt.RoundCap))
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(cx - s * 0.030, ey + s * 0.052, s * 0.078, s * 0.046), 200 * 16, 110 * 16)
+
+    else:  # proud
+        # Lv4：星星眼 + 大笑 + 小尖牙
+        blush(86)
+        for sx in (-1, 1):
+            ex = cx + sx * s * 0.080
+            star = QPolygonF()
+            ro, ri = s * 0.046, s * 0.020
+            for k in range(8):
+                a = math.radians(-90 + k * 45)
+                rr = ro if k % 2 == 0 else ri
+                star.append(QPointF(ex + rr * math.cos(a), ey + rr * math.sin(a)))
+            p.setPen(QPen(QColor("#8A6B14"), max(1.0, s * 0.008)))
+            p.setBrush(QColor("#FFE9A0"))
+            p.drawPolygon(star)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 230))
+            p.drawEllipse(QPointF(ex - s * 0.008, ey - s * 0.012), s * 0.007, s * 0.007)
+        mouth = QPainterPath()
+        mouth.moveTo(cx - s * 0.060, ey + s * 0.048)
+        mouth.quadTo(cx, ey + s * 0.130, cx + s * 0.060, ey + s * 0.048)
+        mouth.quadTo(cx, ey + s * 0.062, cx - s * 0.060, ey + s * 0.048)
+        p.setPen(QPen(QColor("#22312A"), max(1.2, s * 0.010)))
+        p.setBrush(QColor("#4A2A2C"))
+        p.drawPath(mouth)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#FBFDFB"))
-        p.drawEllipse(QPointF(ex, ey), s * 0.040, s * 0.046)
-        p.setBrush(QColor("#22312A"))
-        p.drawEllipse(QPointF(ex, ey + s * 0.002), s * 0.024, s * 0.030)
-        p.setBrush(QColor(255, 255, 255, 235))
-        p.drawEllipse(QPointF(ex + s * 0.009, ey - s * 0.012), s * 0.009, s * 0.010)
-        p.setBrush(QColor(255, 255, 255, 150))
-        p.drawEllipse(QPointF(ex - s * 0.008, ey + s * 0.014), s * 0.005, s * 0.005)
-
-    # 腮红
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(255, 150, 150, 62))
-    for sx in (-1, 1):
-        p.drawEllipse(QPointF(cx + sx * s * 0.135, ey + s * 0.035), s * 0.030, s * 0.017)
-
-    # 嘴
-    p.setPen(QPen(QColor("#2A3A31"), max(1.3, s * 0.011), Qt.SolidLine, Qt.RoundCap))
-    p.setBrush(Qt.NoBrush)
-    if cfg["mood"] == "happy":
-        p.drawArc(QRectF(cx - s * 0.040, ey + s * 0.040, s * 0.080, s * 0.055), 200 * 16, 140 * 16)
-    elif cfg["mood"] in ("smug", "proud"):
-        p.drawArc(QRectF(cx - s * 0.034, ey + s * 0.045, s * 0.068, s * 0.040), 200 * 16, 140 * 16)
-    else:
-        p.drawArc(QRectF(cx - s * 0.030, ey + s * 0.046, s * 0.060, s * 0.034), 200 * 16, 140 * 16)
+        p.drawPolygon(QPolygonF([QPointF(cx - s * 0.030, ey + s * 0.052),
+                                 QPointF(cx - s * 0.018, ey + s * 0.084),
+                                 QPointF(cx - s * 0.008, ey + s * 0.054)]))
+        p.drawPolygon(QPolygonF([QPointF(cx + s * 0.030, ey + s * 0.052),
+                                 QPointF(cx + s * 0.018, ey + s * 0.084),
+                                 QPointF(cx + s * 0.008, ey + s * 0.054)]))
+        p.setBrush(QColor("#E98C8C"))
+        p.drawEllipse(QPointF(cx, ey + s * 0.100), s * 0.018, s * 0.009)
 
     # ---------- 头顶配件 ----------
     acc = cfg["acc"]
