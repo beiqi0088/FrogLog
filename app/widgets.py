@@ -1709,15 +1709,16 @@ class RateBar(QFrame):
 
     rated = Signal(int)
 
-    HEAD_GAP = 6
+    HEAD_GAP = 4
 
     def __init__(self, rates, parent=None):
         super().__init__(parent)
         self.setObjectName("rateBar")
         self._bg: str | None = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 8, 12, 10)
+        outer.setContentsMargins(12, 6, 12, 8)
         outer.setSpacing(self.HEAD_GAP)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         head = QHBoxLayout()
         head.setContentsMargins(2, 0, 2, 0)
@@ -1752,6 +1753,13 @@ class RateBar(QFrame):
 
     def segments_visible(self) -> bool:
         return self._seg_host.isVisible()
+
+    def full_height(self) -> int:
+        """完整高度（含四档），用于底部区域定高。"""
+        h = self.layout().sizeHint().height()
+        if not self._seg_host.isVisible():
+            h += self._seg_host.sizeHint().height() + self.HEAD_GAP
+        return h
 
     def sizeHint(self):
         s = super().sizeHint()

@@ -1110,6 +1110,7 @@ class ReviewPage(QWidget):
         self._stat_lbs = {}
         chip = StatsChip()
         chip.flat = True
+        chip.setFixedHeight(22)
         cl = QHBoxLayout(chip)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(10)
@@ -1142,6 +1143,7 @@ class ReviewPage(QWidget):
         bl.setSpacing(8)
         btn = W.PrimaryButton("显示答案")
         btn.clicked.connect(self._reveal)
+        bl.addStretch(1)
         bl.addWidget(btn)
         sw.addWidget(self._reveal_box)
 
@@ -1163,7 +1165,7 @@ class ReviewPage(QWidget):
         rates.rated.connect(self._rate)
         self._rate_btns = rates.buttons
         self._rate_box = rates
-        sw.addWidget(rates)
+        sw.addWidget(rates, 0, Qt.AlignBottom)
 
         self.bottom_lay.addWidget(self._bottom_swap)
         fill = getattr(self, "_bottom_fill", None)
@@ -1175,10 +1177,9 @@ class ReviewPage(QWidget):
 
     def _equalize_bottom(self):
         """把底部变高区固定到三态里最高的高度，翻面前后底色不跳动。"""
-        target = 0
-        for w in (self._reveal_box, self._submit_box, self._rate_box):
-            w.adjustSize()
-            target = max(target, w.sizeHint().height())
+        target = max(self._reveal_box.sizeHint().height(),
+                     self._submit_box.sizeHint().height(),
+                     self._rate_box.full_height())
         if target > 0:
             self._bottom_swap.setFixedHeight(target)
 
@@ -1220,6 +1221,7 @@ class ReviewPage(QWidget):
         can_rate = not ((typ == "qa" and not ses.get("revealed"))
                         or (typ == "multi" and not ses.get("submitted")))
         self._rate_box.setVisible(can_rate)
+        self._equalize_bottom()
 
     # ------------------------------------------------------------ 交互
     def _open_menu(self, anchor, card: dict):
