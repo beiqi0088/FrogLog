@@ -14,7 +14,8 @@ from PySide6.QtGui import (QGuiApplication, QColor, QPainter, QPen, QBrush, QFon
                            QScrollEvent)
 from PySide6.QtWidgets import (QFrame, QLabel, QWidget, QVBoxLayout, QHBoxLayout,
                                QPushButton, QSizePolicy, QGraphicsDropShadowEffect,
-                               QProgressBar, QScrollArea, QScroller, QScrollerProperties)
+                               QProgressBar, QScrollArea, QScrollBar, QScroller,
+                               QScrollerProperties)
 
 import theme
 from theme import LIGHT
@@ -27,6 +28,101 @@ _PINS = []
 def set_tokens(t: dict):
     global T
     T = dict(t)
+
+
+class ThinBar(QScrollBar):
+    """4px 宽、把手固定 16px 的细滚动条（自绘）。
+
+    为什么不用 QSS / pageStep：Qt 每次布局（resize、setWidget、内容变化）
+    都会把 pageStep 重置成视口高度，把手长度随之变回视口比例（很长）；
+    QSS 的 max-height 对把手长度无效。这里直接接管绘制：把手长度恒定，
+    位置按 value 线性映射，和 Qt 的样式计算完全无关。
+    """
+
+    THUMB = 16          # 把手长度（逻辑像素），越短越好
+    WIDTH = 4           # 滚动条宽度
+    _THUMB_COLOR = QColor(0, 0, 0, 97)       # rgba(0,0,0,0.38)
+    _THUMB_HOVER = QColor(0, 0, 0, 128)      # rgba(0,0,0,0.50)
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Vertical, parent)
+        self.setFixedWidth(self.WIDTH)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        # 清掉所有默认样式，避免 QSS/原生样式参与绘制
+        self.setStyleSheet("QScrollBar{background:transparent;border:none;}")
+        self._drag_off = None
+        self._hover = False
+
+    # ---------- 几何 ----------
+    def _scrollable(self) -> bool:
+        return self.maximum() > self.minimum()
+
+    def _span(self) -> float:
+        return max(1.0, float(self.height() - self.THUMB))
+
+    def _thumb_top(self) -> float:
+        total = self.maximum() - self.minimum()
+        if total <= 0:
+            return 0.0
+        frac = (self.value() - self.minimum()) / total
+        return self._span() * max(0.0, min(1.0, frac))
+
+    def _thumb_rect(self) -> QRectF:
+        return QRectF(0, self._thumb_top(), self.WIDTH, float(self.THUMB))
+
+    def _value_at(self, center_y: float) -> int:
+        total = self.maximum() - self.minimum()
+        frac = (center_y - self.THUMB / 2.0) / self._span()
+        frac = max(0.0, min(1.0, frac))
+        return int(round(self.minimum() + total * frac))
+
+    # ---------- 绘制 ----------
+    def paintEvent(self, e):
+        if not self._scrollable():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self._THUMB_HOVER if self._hover else self._THUMB_COLOR)
+        p.drawRoundedRect(self._thumb_rect(), self.WIDTH / 2, self.WIDTH / 2)
+
+    # ---------- 交互（4px 太窄，默认滑块命中区不对，自己算） ----------
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self._scrollable():
+            pos = e.position()
+            if self._thumb_rect().contains(pos):
+                self._drag_off = pos.y() - self._thumb_top()
+            else:
+                self._drag_off = self.THUMB / 2.0
+                self.setValue(self._value_at(pos.y()))
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._drag_off is not None:
+            self.setValue(self._value_at(e.position().y() - self._drag_off + self.THUMB / 2.0))
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._drag_off is not None:
+            self._drag_off = None
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
 
 
 class _ViewportPin(QObject):
@@ -65,13 +161,16 @@ class _ViewportPin(QObject):
 
 
 class _OvershootGuard(QObject):
-    """在带 overshoot 的 QScrollEvent 到达 Qt 之前把它截住。
+    """完全接管 QScrollEvent，从根上消灭边缘回弹。
 
-    QAbstractScrollArea 收到 QScrollEvent 时会按 overshootDistance 执行
-    `viewport()->move(...)`（qabstractscrollarea.cpp，QEvent::Scroll 分支），
-    这就是手指拖到顶/底时整页被拖出去再弹回来的“回弹”。部分 Android 机型上
-    OvershootAlwaysOff 并不生效，所以这里直接吞掉这类事件：只应用已被
-    QScroller 限幅的 contentPos，视口一步都不移动。
+    Qt 的 QAbstractScrollArea 收到 QScrollEvent 时会按 overshootDistance
+    执行 `viewport()->move(...)`（qabstractscrollarea.cpp，QEvent::Scroll
+    分支），这就是拖到顶/底时整页被拖出去再弹回来的“回弹”。部分 Android
+    机型上 OvershootAlwaysOff 不生效，所以这里不再依赖任何策略：
+
+      1. 所有 Scroll 事件都在到达 Qt 之前被吃掉；
+      2. contentPos 自己限幅到 [minimum, maximum] 后写给滚动条；
+      3. 视口一步都不会移动，回弹动画没有入场机会。
     """
 
     def __init__(self, area: QScrollArea):
@@ -83,7 +182,8 @@ class _OvershootGuard(QObject):
         # 双保险：area 和 viewport 都装 filter
         area.installEventFilter(self)
         self._vp.installEventFilter(self)
-        # 滚动条到边界立刻 stop scroller（只在 Scrolling 状态）
+        # 惯性滚到边界立刻停（只在松手后的 Scrolling 状态；Dragging 不拦，
+        # 否则贴着边缘时无法反向拖回，会像卡死）
         bar = area.verticalScrollBar()
         if bar is not None:
             bar.valueChanged.connect(self._on_bar_value)
@@ -101,53 +201,20 @@ class _OvershootGuard(QObject):
 
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Type.Scroll and isinstance(ev, QScrollEvent):
-            if not ev.overshootDistance().isNull():
-                try:
-                    self._area.horizontalScrollBar().setValue(int(ev.contentPos().x()))
-                    self._area.verticalScrollBar().setValue(int(ev.contentPos().y()))
-                except RuntimeError:
-                    return False
-                return True
-        return False
-
-
-class _ShortHandle(QObject):
-    """把竖向滚动条的把手压到最短（10px）。
-
-    QSS 的 max-height 对把手长度无效：长度由 pageStep/(range+pageStep) 决定，
-    只有 min-height 会变成 PM_ScrollBarSliderMin。这里把 pageStep 压到总范围的
-    1%，长度就落到最小值 10px；拖把手时滚得也更快。
-    """
-
-    def __init__(self, area: QScrollArea):
-        super().__init__(area)
-        self._area = area
-        self._bar = area.verticalScrollBar()
-        if self._bar is None:
-            return
-        self._bar.rangeChanged.connect(self._schedule)
-        vp = area.viewport()
-        if vp is not None:
-            vp.installEventFilter(self)
-        self._schedule()
-
-    def _schedule(self, *_):
-        # QAbstractScrollArea 在 updateScrollBars 里会把 pageStep 设回视口高度，
-        # 等它这一轮设完再改小。
-        QTimer.singleShot(0, self.apply)
-
-    def apply(self):
-        try:
-            total = self._bar.maximum() - self._bar.minimum()
-            step = max(1, total // 100)
-            if self._bar.pageStep() != step:
-                self._bar.setPageStep(step)
-        except RuntimeError:
-            pass
-
-    def eventFilter(self, obj, ev):
-        if ev.type() == QEvent.Type.Resize:
-            self._schedule()
+            try:
+                hbar = self._area.horizontalScrollBar()
+                vbar = self._area.verticalScrollBar()
+                cp = ev.contentPos()
+                if hbar is not None:
+                    hbar.setValue(max(hbar.minimum(),
+                                      min(hbar.maximum(), int(cp.x()))))
+                if vbar is not None:
+                    vbar.setValue(max(vbar.minimum(),
+                                      min(vbar.maximum(), int(cp.y()))))
+            except RuntimeError:
+                return False
+            # 吃掉事件：Qt 不会再按 overshootDistance 移动视口
+            return True
         return False
 
 
@@ -162,11 +229,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
-    # 视口钉死 + overshoot 事件拦截：两层一起上，边缘回弹无论走哪条路径都显示不出来。
+    # 视口钉死 + 全量接管滚动事件：两层一起上，边缘回弹无论走哪条路径都显示不出来。
     _PINS.append(_ViewportPin(vp))
     _PINS.append(_OvershootGuard(area))
-    # 把手压到最短。
-    _PINS.append(_ShortHandle(area))
 
     scroller = QScroller.scroller(vp)
     props = scroller.scrollerProperties()
