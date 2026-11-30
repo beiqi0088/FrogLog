@@ -24,6 +24,7 @@ targetSdkVersion 只有 31。本包装器在调用 buildozer 之前做两件事�
 """
 from __future__ import annotations
 
+import os
 import re
 import runpy
 import shutil
@@ -127,6 +128,13 @@ def patch_buildozer_spec(spec: Path) -> None:
         text = _set_app_key(text, key, value)
     text = _set_app_key(text, "p4a.source_dir", str(p4a_dir))
 
+    # versionCode 必须每版递增，否则部分安卓安装器会认为「已安装相同版本」
+    # 而跳过更新，用户看到的仍是旧界面。以 100000 为基线，避开旧的 10281。
+    build_no = os.environ.get("FROGLOG_BUILD_NUMBER", "").strip()
+    if build_no.isdigit():
+        text = _set_app_key(text, "android.numeric_version",
+                            str(100000 + int(build_no)))
+
     # buildozer 1.5.0 不会把 android.api 传给 p4a 的 apk 命令，
     # 这里额外通过 p4a.extra_args 显式传一次（p4a 的通用参数，create/apk 都接受）
     api_arg = f"--android-api={TARGET_API}"
@@ -142,6 +150,8 @@ def patch_buildozer_spec(spec: Path) -> None:
 
     expected = dict(PATCHED_KEYS)
     expected["p4a.source_dir"] = str(p4a_dir)
+    if build_no.isdigit():
+        expected["android.numeric_version"] = str(100000 + int(build_no))
     verify_buildozer_spec(spec, expected)
 
     # 双保险：在 buildozer 的默认 p4a 目录预置一份打好补丁的源码。

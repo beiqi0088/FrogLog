@@ -61,7 +61,18 @@ class SettingsPage(Page):
 
     # ---------------------------------------------------------------- 布局件
     def _build_label(self) -> str:
-        """版本号后面带上构建号：CI 打包时会写 build_number.txt，方便确认装的是哪一版。"""
+        """版本号后面带上构建号，方便确认装的是哪一版。
+
+        CI 会生成 app/build_info.py（.py 才会被打进 private.tar）；
+        早期只写了 build_number.txt，安卓包不会带上，导致所有版本都显示 2.0.0。
+        """
+        try:
+            import build_info
+            n = str(getattr(build_info, "BUILD", "") or "").strip()
+            if n:
+                return f"2.0.0 · build {n}"
+        except Exception:
+            pass
         try:
             p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              "build_number.txt")
