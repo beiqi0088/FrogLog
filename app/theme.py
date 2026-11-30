@@ -104,12 +104,12 @@ def build_qss(t: dict) -> str:
 
     QScrollArea {{ border: none; background: transparent; }}
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
-    /* 极细滚动条：2px 宽、短把手，几乎不打断阅读，只给一点位置提示 */
+    /* 子页面细滚动条：4px 宽、10px 短把手 */
     QScrollBar:vertical {{
-        width: 2px; background: transparent; margin: 0;
+        width: 4px; background: transparent; margin: 0;
     }}
     QScrollBar::handle:vertical {{
-        background: rgba(0, 0, 0, 0.38); border-radius: 1px; min-height: 14px;
+        background: rgba(0, 0, 0, 0.38); border-radius: 2px; min-height: 10px;
     }}
     QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 0.50); }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}

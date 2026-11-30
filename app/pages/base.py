@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-                               QScrollArea, QSizePolicy, QLayout)
+                               QScrollArea, QSizePolicy, QLayout, QFrame)
 
 import theme
 import widgets as W
@@ -45,6 +45,8 @@ class Page(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
+        # 无边框：视口原点固定为 (0,0)，配合 _ViewportPin 才能正确复位。
+        self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         # 竖向滚动条策略。
         # 主 Tab 页（SHOW_SCROLLBAR=False）：始终占 2px 宽、但完全透明。

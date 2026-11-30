@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import (Qt, QRectF, QPointF, Signal, QEvent, QTimer,
+from PySide6.QtCore import (Qt, QRectF, QPointF, Signal, QEvent, QTimer, QObject,
                             QPropertyAnimation, Property, QEasingCurve, QSize)
 from PySide6.QtGui import (QGuiApplication, QColor, QPainter, QPen, QBrush, QFont,
                            QPainterPath, QLinearGradient, QFontMetrics, QPixmap, QPolygonF)
@@ -19,11 +19,41 @@ import theme
 from theme import LIGHT
 
 T = dict(LIGHT)
+# 视口钉的强引用：防止 Python 包装被回收后 eventFilter 失效。
+_PINS = []
 
 
 def set_tokens(t: dict):
     global T
     T = dict(t)
+
+
+class _ViewportPin(QObject):
+    """把 QScrollArea 的视口钉死在原位。
+
+    Qt 源码里 QAbstractScrollArea 是靠 `viewport()->move(...)` 来实现边缘回弹的
+    （qabstractscrollarea.cpp: QEvent::Scroll 分支）。部分 Android 设备上
+    QScroller 的 OvershootPolicy 并不生效，拖到顶/底时视口会被拖出去再弹回来，
+    这就是反复出现的“回弹”。这里不依赖任何策略：视口只要离开原位就立刻复位，
+    从根上让回弹不可能出现。
+    """
+
+    def __init__(self, vp):
+        super().__init__(vp)
+        self._vp = vp
+        self._home = vp.pos()
+        self._busy = False
+        vp.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if obj is self._vp and ev.type() == QEvent.Type.Move and not self._busy:
+            if self._vp.pos() != self._home:
+                self._busy = True
+                try:
+                    self._vp.move(self._home)
+                finally:
+                    self._busy = False
+        return False
 
 
 def enable_touch_scroll(area: QScrollArea) -> None:
@@ -37,6 +67,8 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
+    # 视口钉死：块掉 Qt 用移动视口实现的边缘回弹（见 _ViewportPin 说明）。
+    _PINS.append(_ViewportPin(vp))
 
     scroller = QScroller.scroller(vp)
     props = scroller.scrollerProperties()
