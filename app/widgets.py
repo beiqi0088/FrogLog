@@ -56,6 +56,74 @@ class _ViewportPin(QObject):
         return False
 
 
+class _ContentPin(QObject):
+    """把 QScrollArea 的内容控件钉死在滚动条对应的位置。
+
+    QScrollArea 的滚动最终体现为 content widget 的位置（scrollContentsBy 会
+    移动它），正确位置永远是 (-h, -v)。_ViewportPin 负责拦 Qt 的边缘回弹位移；
+    这里再加一层：万一某些平台/版本把回弹位移作用在 content 上，也立刻拉回。
+    正常滚动时 content 本来就等于 (-h, -v)，所以不受影响。
+    """
+
+    def __init__(self, area: QScrollArea):
+        super().__init__(area)
+        self._area = area
+        self._w = None
+        self._busy = False
+        self._attach(area.widget())
+        area.verticalScrollBar().valueChanged.connect(self.sync)
+        area.horizontalScrollBar().valueChanged.connect(self.sync)
+        area.verticalScrollBar().rangeChanged.connect(self.sync)
+        area.horizontalScrollBar().rangeChanged.connect(self.sync)
+        # setWidget() 换内容控件后要重新挂钩（虚拟列表会整块替换 widget）。
+        vp = area.viewport()
+        if vp is not None:
+            vp.installEventFilter(self)
+
+    def _attach(self, w):
+        if w is self._w:
+            return
+        if self._w is not None:
+            try:
+                self._w.removeEventFilter(self)
+            except RuntimeError:
+                pass
+        self._w = w
+        if w is not None:
+            w.installEventFilter(self)
+
+    def sync(self, *_):
+        try:
+            w = self._area.widget()
+        except RuntimeError:
+            self._w = None
+            return
+        if w is not self._w:
+            self._attach(w)
+        if self._w is None or self._busy:
+            return
+        try:
+            x = -self._area.horizontalScrollBar().value()
+            y = -self._area.verticalScrollBar().value()
+            if self._w.pos().x() != x or self._w.pos().y() != y:
+                self._busy = True
+                try:
+                    self._w.move(x, y)
+                finally:
+                    self._busy = False
+        except RuntimeError:
+            # 内容控件已被删除（换页/重建），下次滚动时重新挂。
+            self._w = None
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.ChildAdded and obj is self._area.viewport():
+            # ChildAdded 可能早于 QScrollArea 记录新 widget，推迟到本轮事件结束再挂。
+            QTimer.singleShot(0, self.sync)
+        elif obj is self._w and ev.type() == QEvent.Type.Move:
+            self.sync()
+        return False
+
+
 def enable_touch_scroll(area: QScrollArea) -> None:
     """让 QScrollArea 支持手指拖动滚动。
 
@@ -67,8 +135,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
-    # 视口钉死：块掉 Qt 用移动视口实现的边缘回弹（见 _ViewportPin 说明）。
+    # 视口钉死 + 内容钉死：两层一起上，边缘回弹无论走哪条路径都显示不出来。
     _PINS.append(_ViewportPin(vp))
+    _PINS.append(_ContentPin(area))
 
     scroller = QScroller.scroller(vp)
     props = scroller.scrollerProperties()
