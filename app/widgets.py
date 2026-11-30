@@ -39,7 +39,7 @@ class ThinBar(QScrollBar):
     位置按 value 线性映射，和 Qt 的样式计算完全无关。
     """
 
-    THUMB = 64          # 把手长度（逻辑像素），比默认长 4 倍
+    THUMB = 50          # 把手长度（逻辑像素）
     WIDTH = 4           # 滚动条宽度
     _THUMB_COLOR = QColor(0, 0, 0, 97)       # rgba(0,0,0,0.38)
     _THUMB_HOVER = QColor(0, 0, 0, 128)      # rgba(0,0,0,0.50)

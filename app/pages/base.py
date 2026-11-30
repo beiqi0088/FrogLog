@@ -43,11 +43,17 @@ class Page(QWidget):
         outer.addWidget(self.band_host)
 
         self.scroll = QScrollArea()
+        self.thin = None
         if self.SHOW_SCROLLBAR:
-            # 子页面换成自绘细滚动条：4px 宽、把手恒为 16px。
-            # 不能用 QSS/pageStep 控制长度——Qt 每次布局都会把 pageStep
-            # 重置成视口高度，把手会重新变长（就是之前一直“没变化”的原因）。
-            self.scroll.setVerticalScrollBar(W.ThinBar(self.scroll))
+            # 细滚动条作为浮层挂在页面上，不占 QScrollArea 的布局宽度
+            self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.thin = W.ThinBar(self)
+            self.thin.hide()
+            self.thin.raise_()
+            self.scroll.verticalScrollBar().valueChanged.connect(self.thin.setValue)
+            self.scroll.verticalScrollBar().rangeChanged.connect(
+                lambda _lo, _hi: self.thin.setRange(0, max(0, _hi)))
+            self.thin.valueChanged.connect(self.scroll.verticalScrollBar().setValue)
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
         # 无边框：视口原点固定为 (0,0)，配合 _ViewportPin 才能正确复位。
@@ -129,6 +135,13 @@ class Page(QWidget):
                 and event.type() == QEvent.Type.Resize):
             self._sync_content_width()
         return super().eventFilter(watched, event)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "thin", None) is not None:
+            r = self.scroll.geometry()
+            self.thin.setGeometry(self.width() - 6, r.y() + 4, 4, max(0, r.height() - 8))
+            self.thin.setVisible(bool(self.scroll.verticalScrollBar().maximum() > 0))
 
     def on_show(self):
         self.build()
