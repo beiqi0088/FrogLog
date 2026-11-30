@@ -1152,11 +1152,9 @@ class ReviewPage(QWidget):
         sl.setSpacing(8)
         self._submit_btn = W.PrimaryButton("提交答案")
         self._submit_btn.clicked.connect(self._submit)
+        # 去掉「可以多选」提示，按钮压到最底部（与评分卡同位置）
+        sl.addStretch(1)
         sl.addWidget(self._submit_btn)
-        hint2 = QLabel("可以多选，选完点提交")
-        hint2.setObjectName("sub")
-        hint2.setAlignment(Qt.AlignCenter)
-        sl.addWidget(hint2)
         sw.addWidget(self._submit_box)
 
         # 4 档合成一张纸感评分条（无阴影）：彩色主文字 + 同色系浅底间隔胶囊
