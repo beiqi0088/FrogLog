@@ -46,9 +46,18 @@ class Page(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # 竖向细滚动条：子页面显示，四个主 Tab 页不显示（仍可手指滑动）。
-        self.scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarAsNeeded if self.SHOW_SCROLLBAR else Qt.ScrollBarAlwaysOff)
+        # 竖向滚动条：子页面显示 4px 细条；四个主 Tab 页不显示。
+        # 注意不能设成 AlwaysOff：Qt 的 QScroller 看到滚动条不可见会判定
+        # “这个区域不能滚”，主页面就完全滑不动了。这里保持 AsNeeded，
+        # 只把条本身设成 4px 全透明，视觉上没有，滚动照常。
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        if not self.SHOW_SCROLLBAR:
+            self.scroll.verticalScrollBar().setStyleSheet(
+                "QScrollBar:vertical{background:transparent;width:4px;margin:0px;}"
+                "QScrollBar::handle:vertical{background:transparent;min-height:0px;}"
+                "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0px;}"
+                "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}"
+            )
         # 页面自己铺底（顶部淡主题色 → 下方纸色），并标记为不透明：
         # 滚动时 Qt 只需要重绘露出来的那一条，不会把整窗底色重新合成一遍。
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)

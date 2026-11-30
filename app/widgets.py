@@ -36,8 +36,6 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     if vp is None or vp.property("froglogTouchScroll"):
         return
     vp.setProperty("froglogTouchScroll", True)
-    # 滚动条显隐由页面自己决定：四个主 Tab 页隐藏，子页面显示细条。
-    # 这里不再统一改成 AsNeeded，否则会把主页面刚设好的 AlwaysOff 覆盖掉。
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
 
     scroller = QScroller.scroller(vp)
@@ -76,53 +74,6 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     except Exception:
         pass
     scroller.setScrollerProperties(props)
-
-    bar = area.verticalScrollBar()
-    guard = {"last": bar.value(), "maximum": bar.maximum(),
-             "active": False, "restoring": False}
-
-    def _on_state(state):
-        active = state in (QScroller.State.Scrolling, QScroller.State.Dragging)
-        guard["active"] = active
-
-    def _on_range(_minimum, maximum):
-        guard["maximum"] = maximum
-        guard["last"] = bar.value()
-
-    def _on_value(value):
-        if guard["restoring"]:
-            return
-        previous, maximum = guard["last"], guard["maximum"]
-        # 个别 Android 版本在底部越界时会把下一帧错误地发成 value=0；
-        # 只拦这种“手势中从最大值跳到 0”的环绕，松手惯性不受影响。
-        wrapped = (guard["active"] and value == 0 and maximum > 0
-                   and previous == maximum and bar.maximum() == maximum)
-        if wrapped:
-            guard["restoring"] = True
-            try:
-                scroller.stop()
-                bar.setValue(maximum)
-            finally:
-                guard["restoring"] = False
-            guard["last"] = maximum
-            return
-        # 顶部反向环绕：手势中从 0 直接跳到最大值，同样立即拉回顶部。
-        wrapped_top = (guard["active"] and value == maximum and maximum > 0
-                       and previous == 0 and bar.maximum() == maximum)
-        if wrapped_top:
-            guard["restoring"] = True
-            try:
-                scroller.stop()
-                bar.setValue(0)
-            finally:
-                guard["restoring"] = False
-            guard["last"] = 0
-            return
-        guard["last"] = value
-
-    scroller.stateChanged.connect(_on_state)
-    bar.rangeChanged.connect(_on_range)
-    bar.valueChanged.connect(_on_value)
 
 
 def enable_touch_scroll_deep(root: QWidget) -> None:
