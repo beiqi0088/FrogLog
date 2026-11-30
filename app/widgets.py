@@ -66,8 +66,9 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     guard = {"last": bar.value(), "maximum": bar.maximum(),
              "active": False, "restoring": False, "boosting": False}
 
-    # 拖动灵敏度：同样一段手指位移，页面多滚约 55%（松手仍然立刻停住，不滑行）。
-    gain = 1.55
+    # 拖动灵敏度：同样一段手指位移滚动 2.2 倍，单次滑动能看到更多内容；
+    # 松手仍然立刻停住，不会一下飞得过远。
+    gain = 2.2
 
     # 拖动滚动时清掉悬停高亮：手指划过按钮不会再闪一下深色底。
     def _on_state(state):
@@ -600,13 +601,15 @@ class BandHeader(QFrame):
             n = len(self.stationery)
             # 固定种子：同一页每次打开位置一致，但看起来像随手丢在桌上
             rnd = random.Random(20261128)
-            # 整体居中，左右留出对称空间
-            # 铅笔固定在正中间，其余文具围绕它散开
-            offsets = [0, -66, 62, 104, -110, 120]
-            center = self.width() / 2
+            # 左侧标题/日期和右侧按钮不参与文具布局，绘制时必须主动避让。
+            # 文具均匀分布在右侧装饰区；窄屏自动缩小，不能再压住日期文字。
+            left = min(150, max(140, self.width() * 0.42))
+            right = self.width() - 54
+            slot = max(16, (right - left) / max(1, n))
             for i, kind in enumerate(self.stationery):
-                box = 24 + rnd.randint(0, 22)          # 24~46，整体再放大
-                cx = center + offsets[i] + rnd.randint(-4, 4)
+                box = 24 + rnd.randint(0, 22)
+                box = min(box, max(16, slot * 0.82))
+                cx = left + slot * (i + 0.5) + rnd.randint(-4, 4) * 0.4
                 x = cx - box / 2
                 y = 8 + rnd.randint(0, 44)             # 上下错开，最上/最下都留边
                 draw_stationery(p, kind, QRectF(x, y, box, box),
