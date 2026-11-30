@@ -25,6 +25,8 @@ PANELS = {"overview": OverviewPanel, "tasks": RecordsPanel}
 class PlanPage(Page):
     """征途页：一个页头 + 一条分段 + 一个面板。"""
 
+    SHOW_SCROLLBAR = False
+
     def build(self):
         super().build()
         self.tab = self.store.settings.get("journey_tab") or "overview"

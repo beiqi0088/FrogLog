@@ -264,6 +264,8 @@ class AllGroupsPage(Page):
 
 
 class TodayPage(Page):
+    SHOW_SCROLLBAR = False
+
     def build(self):
         super().build()
         s = self.store

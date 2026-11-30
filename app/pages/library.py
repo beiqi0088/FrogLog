@@ -723,6 +723,8 @@ class NewGroupDialog(QDialog):
 
 
 class LibraryPage(Page):
+    SHOW_SCROLLBAR = False
+
     def __init__(self, app, domain: str | None = None, round_id: str | None = None):
         self.domain = domain or getattr(app, "library_domain", None) or app.store.domains[0]["id"]
         self.round_id = round_id

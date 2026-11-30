@@ -135,6 +135,8 @@ class FolderIcon(QWidget):
 
 
 class InsightsPage(Page):
+    SHOW_SCROLLBAR = False
+
     def build(self):
         super().build()
         s = self.store

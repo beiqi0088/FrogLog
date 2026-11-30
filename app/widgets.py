@@ -36,9 +36,8 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     if vp is None or vp.property("froglogTouchScroll"):
         return
     vp.setProperty("froglogTouchScroll", True)
-    # 恢复细滚动条：主题里已把它画成 4px 的浅色条，滚动时给一个位置提示。
-    # 滚动条占的宽度由视口自然扣掉，内容宽度会跟着视口走，左右边距仍对称。
-    area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    # 滚动条显隐由页面自己决定：四个主 Tab 页隐藏，子页面显示细条。
+    # 这里不再统一改成 AsNeeded，否则会把主页面刚设好的 AlwaysOff 覆盖掉。
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
 
     scroller = QScroller.scroller(vp)
@@ -48,9 +47,14 @@ def enable_touch_scroll(area: QScrollArea) -> None:
     # 边缘不回弹，避免顶部卡片在松手后反复上下跳动。
     props.setScrollMetric(metric.VerticalOvershootPolicy, policy)
     props.setScrollMetric(metric.HorizontalOvershootPolicy, policy)
-    # 部分 Android 版本忽略 policy，仍按默认距离做边缘动画；距离也直接清零。
+    # 部分 Android 版本忽略 policy，仍按默认距离做边缘动画；距离、时间、阻力也一起清零。
     props.setScrollMetric(metric.OvershootDragDistanceFactor, 0.0)
     props.setScrollMetric(metric.OvershootScrollDistanceFactor, 0.0)
+    try:
+        props.setScrollMetric(metric.OvershootScrollTime, 0.0)
+        props.setScrollMetric(metric.OvershootDragResistanceFactor, 1.0)
+    except Exception:
+        pass
     # 立即分发按下事件；惯性滑动中点按也直接响应，不必先点一次停滚动。
     props.setScrollMetric(metric.MousePressEventDelay, 0.0)
     props.setScrollMetric(metric.MaximumClickThroughVelocity, 1.0)
@@ -101,6 +105,18 @@ def enable_touch_scroll(area: QScrollArea) -> None:
             finally:
                 guard["restoring"] = False
             guard["last"] = maximum
+            return
+        # 顶部反向环绕：手势中从 0 直接跳到最大值，同样立即拉回顶部。
+        wrapped_top = (guard["active"] and value == maximum and maximum > 0
+                       and previous == 0 and bar.maximum() == maximum)
+        if wrapped_top:
+            guard["restoring"] = True
+            try:
+                scroller.stop()
+                bar.setValue(0)
+            finally:
+                guard["restoring"] = False
+            guard["last"] = 0
             return
         guard["last"] = value
 

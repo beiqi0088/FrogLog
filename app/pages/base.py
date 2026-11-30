@@ -14,6 +14,9 @@ import widgets as W
 class Page(QWidget):
     """可滚动页面基类：内容放在 self.body 里。"""
 
+    # 是否显示右侧细滚动条；四个主 Tab 页会关掉，只保留内容滚动能力。
+    SHOW_SCROLLBAR = True
+
     # 所有页面统一使用同一组文具
     STATIONERY = {"*": ("pencil", "book", "ruler", "eraser")}
 
@@ -43,8 +46,9 @@ class Page(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setMinimumWidth(0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # 竖向细滚动条常驻可用宽度：滚动条只占 4px，由主题统一画成极细的一条。
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        # 竖向细滚动条：子页面显示，四个主 Tab 页不显示（仍可手指滑动）。
+        self.scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAsNeeded if self.SHOW_SCROLLBAR else Qt.ScrollBarAlwaysOff)
         # 页面自己铺底（顶部淡主题色 → 下方纸色），并标记为不透明：
         # 滚动时 Qt 只需要重绘露出来的那一条，不会把整窗底色重新合成一遍。
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
