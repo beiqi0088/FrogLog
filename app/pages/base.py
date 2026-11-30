@@ -55,7 +55,7 @@ class Page(QWidget):
         #   连续滑动时看起来就像页面在回弹。固定占位后视口宽度恒定，不再重排。
         # 子页面：内容超出一屏后出现 2px 细条，出现后滚动中不会消失。
         if self.SHOW_SCROLLBAR:
-            # 子页面：4px 宽、把手最短 10px 的细滚动条（滚动更快、能看更多内容）。
+            # 子页面：4px 宽、固定 10px 短把手的细滚动条（越短拖动越快、能看更多内容）。
             # 和主 Tab 一样“始终占位”，只有把手按“是否真的能滚”来显隐：
             # 若用 AsNeeded，滚动条出现/消失会让视口宽度变 4px → 文字重新换行
             # → 内容高度变化 → 滚动位置被挤动，连续滑动时看起来就像页面在回弹。
@@ -71,7 +71,8 @@ class Page(QWidget):
                 bar_state["on"] = on
                 bar.setStyleSheet(
                     "QScrollBar:vertical{background:transparent;width:4px;margin:0;border:none;}"
-                    "QScrollBar::handle:vertical{background:%s;border-radius:2px;min-height:10px;}"
+                    "QScrollBar::handle:vertical{background:%s;border-radius:2px;"
+                    "min-height:10px;}"
                     "QScrollBar::handle:vertical:hover{background:rgba(0,0,0,0.50);}"
                     "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
                     "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}"

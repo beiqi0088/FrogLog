@@ -10,7 +10,8 @@ import math
 from PySide6.QtCore import (Qt, QRectF, QPointF, Signal, QEvent, QTimer, QObject,
                             QPropertyAnimation, Property, QEasingCurve, QSize)
 from PySide6.QtGui import (QGuiApplication, QColor, QPainter, QPen, QBrush, QFont,
-                           QPainterPath, QLinearGradient, QFontMetrics, QPixmap, QPolygonF)
+                           QPainterPath, QLinearGradient, QFontMetrics, QPixmap, QPolygonF,
+                           QScrollEvent)
 from PySide6.QtWidgets import (QFrame, QLabel, QWidget, QVBoxLayout, QHBoxLayout,
                                QPushButton, QSizePolicy, QGraphicsDropShadowEffect,
                                QProgressBar, QScrollArea, QScroller, QScrollerProperties)
@@ -56,71 +57,73 @@ class _ViewportPin(QObject):
         return False
 
 
-class _ContentPin(QObject):
-    """把 QScrollArea 的内容控件钉死在滚动条对应的位置。
+class _OvershootGuard(QObject):
+    """在带 overshoot 的 QScrollEvent 到达 Qt 之前把它截住。
 
-    QScrollArea 的滚动最终体现为 content widget 的位置（scrollContentsBy 会
-    移动它），正确位置永远是 (-h, -v)。_ViewportPin 负责拦 Qt 的边缘回弹位移；
-    这里再加一层：万一某些平台/版本把回弹位移作用在 content 上，也立刻拉回。
-    正常滚动时 content 本来就等于 (-h, -v)，所以不受影响。
+    QAbstractScrollArea 收到 QScrollEvent 时会按 overshootDistance 执行
+    `viewport()->move(...)`（qabstractscrollarea.cpp，QEvent::Scroll 分支），
+    这就是手指拖到顶/底时整页被拖出去再弹回来的“回弹”。部分 Android 机型上
+    OvershootAlwaysOff 并不生效，所以这里直接吞掉这类事件：只应用已被
+    QScroller 限幅的 contentPos，视口一步都不移动。
     """
 
     def __init__(self, area: QScrollArea):
         super().__init__(area)
         self._area = area
-        self._w = None
-        self._busy = False
-        self._attach(area.widget())
-        area.verticalScrollBar().valueChanged.connect(self.sync)
-        area.horizontalScrollBar().valueChanged.connect(self.sync)
-        area.verticalScrollBar().rangeChanged.connect(self.sync)
-        area.horizontalScrollBar().rangeChanged.connect(self.sync)
-        # setWidget() 换内容控件后要重新挂钩（虚拟列表会整块替换 widget）。
+        vp = area.viewport()
+        if vp is not None:
+            # 后装的事件过滤器先执行，能赶在 QAbstractScrollArea 自己的过滤器前拦截。
+            vp.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Scroll and isinstance(ev, QScrollEvent):
+            if not ev.overshootDistance().isNull():
+                try:
+                    self._area.horizontalScrollBar().setValue(int(ev.contentPos().x()))
+                    self._area.verticalScrollBar().setValue(int(ev.contentPos().y()))
+                except RuntimeError:
+                    return False
+                return True
+        return False
+
+
+class _ShortHandle(QObject):
+    """把竖向滚动条的把手压到最短（10px）。
+
+    QSS 的 max-height 对把手长度无效：长度由 pageStep/(range+pageStep) 决定，
+    只有 min-height 会变成 PM_ScrollBarSliderMin。这里把 pageStep 压到总范围的
+    1%，长度就落到最小值 10px；拖把手时滚得也更快。
+    """
+
+    def __init__(self, area: QScrollArea):
+        super().__init__(area)
+        self._area = area
+        self._bar = area.verticalScrollBar()
+        if self._bar is None:
+            return
+        self._bar.rangeChanged.connect(self._schedule)
         vp = area.viewport()
         if vp is not None:
             vp.installEventFilter(self)
+        self._schedule()
 
-    def _attach(self, w):
-        if w is self._w:
-            return
-        if self._w is not None:
-            try:
-                self._w.removeEventFilter(self)
-            except RuntimeError:
-                pass
-        self._w = w
-        if w is not None:
-            w.installEventFilter(self)
+    def _schedule(self, *_):
+        # QAbstractScrollArea 在 updateScrollBars 里会把 pageStep 设回视口高度，
+        # 等它这一轮设完再改小。
+        QTimer.singleShot(0, self.apply)
 
-    def sync(self, *_):
+    def apply(self):
         try:
-            w = self._area.widget()
+            total = self._bar.maximum() - self._bar.minimum()
+            step = max(1, total // 100)
+            if self._bar.pageStep() != step:
+                self._bar.setPageStep(step)
         except RuntimeError:
-            self._w = None
-            return
-        if w is not self._w:
-            self._attach(w)
-        if self._w is None or self._busy:
-            return
-        try:
-            x = -self._area.horizontalScrollBar().value()
-            y = -self._area.verticalScrollBar().value()
-            if self._w.pos().x() != x or self._w.pos().y() != y:
-                self._busy = True
-                try:
-                    self._w.move(x, y)
-                finally:
-                    self._busy = False
-        except RuntimeError:
-            # 内容控件已被删除（换页/重建），下次滚动时重新挂。
-            self._w = None
+            pass
 
     def eventFilter(self, obj, ev):
-        if ev.type() == QEvent.Type.ChildAdded and obj is self._area.viewport():
-            # ChildAdded 可能早于 QScrollArea 记录新 widget，推迟到本轮事件结束再挂。
-            QTimer.singleShot(0, self.sync)
-        elif obj is self._w and ev.type() == QEvent.Type.Move:
-            self.sync()
+        if ev.type() == QEvent.Type.Resize:
+            self._schedule()
         return False
 
 
@@ -135,9 +138,11 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
-    # 视口钉死 + 内容钉死：两层一起上，边缘回弹无论走哪条路径都显示不出来。
+    # 视口钉死 + overshoot 事件拦截：两层一起上，边缘回弹无论走哪条路径都显示不出来。
     _PINS.append(_ViewportPin(vp))
-    _PINS.append(_ContentPin(area))
+    _PINS.append(_OvershootGuard(area))
+    # 把手压到最短。
+    _PINS.append(_ShortHandle(area))
 
     scroller = QScroller.scroller(vp)
     props = scroller.scrollerProperties()

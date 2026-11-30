@@ -104,7 +104,7 @@ def build_qss(t: dict) -> str:
 
     QScrollArea {{ border: none; background: transparent; }}
     QScrollArea > QWidget > QWidget {{ background: transparent; }}
-    /* 子页面细滚动条：4px 宽、10px 短把手 */
+    /* 子页面细滚动条：4px 宽、10px 短把手（越短越好，拖动更快） */
     QScrollBar:vertical {{
         width: 4px; background: transparent; margin: 0;
     }}
