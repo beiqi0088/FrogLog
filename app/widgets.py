@@ -1741,10 +1741,11 @@ class RateBar(QFrame):
 
     # ---- 统计行 ----
     def set_stats(self, widget):
-        # 统计靠右：左边留白，右边贴齐卡片右内边距
+        # 统计居中：两侧留白
         self._stats = widget
         self._head.addStretch(1)
-        self._head.addWidget(widget, 0, Qt.AlignRight)
+        self._head.addWidget(widget, 0, Qt.AlignHCenter)
+        self._head.addStretch(1)
 
     # ---- 显示/隐藏四档 ----
     def set_segments_visible(self, on: bool):
