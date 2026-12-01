@@ -37,15 +37,6 @@ class SettingsPage(Page):
                  value=cur_name,
                  on_click=lambda: self.app.show_page("appearance"))
 
-        self.group("每日节奏")
-        self.row("学习调度", "学习步骤 / 间隔 / 每日上限 / 保持率",
-                 on_click=lambda: self.app.show_page("sched"))
-        new_left, rev_left = self.store.today_counts()
-        cfg = self.store.deck_config(None)
-        self.row("今日进度", f"新卡 {new_left}/{cfg['new_per_day']} · "
-                            f"复习 {rev_left}/{cfg['review_per_day']}",
-                 value="")
-
         self.group("数据与同步")
         self.row("同步", "局域网 / WebDAV / S3", on_click=lambda: self.app.show_page("sync"))
         self.row("导出备份", "生成 .zip 备份，可再导入", on_click=self._export)
@@ -56,7 +47,6 @@ class SettingsPage(Page):
 
         self.group("关于")
         self.row("版本", "", value=self._build_label())
-        self.row("数据位置", "", value=os.path.basename(self.store.path))
         self.stretch()
 
     # ---------------------------------------------------------------- 布局件

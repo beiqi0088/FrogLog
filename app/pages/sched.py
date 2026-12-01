@@ -286,21 +286,13 @@ class SchedPage(Page):
         self.appbar("学习调度", deck["name"] if deck else "全局默认", back=self.app.go_back)
         self.body.setSpacing(12)
 
-        if self.is_deck:
-            hint = (f"单独设置 {len(self.overrides)} 项 · 其余继承全局"
-                    f"（点「单独」标签可恢复继承）")
-        else:
-            hint = "全局默认 · 所有卡包共用，改了全部生效"
-        hint_lb = label(hint, "sub")
-        hint_lb.setWordWrap(True)
-        self.add(hint_lb)
+        self.add(label("改动立刻生效 · 新评分按新设置算", "sub"))
 
         # ---------- 学习步骤 ----------
         self.add(self._section("学习步骤", "分钟，按顺序排列；点 ＋ 添加，长按胶囊删除"))
         card = W.Card()
         card.body.setContentsMargins(16, 12, 16, 14)
-        self.steps = StepsEditor(self, _parse_steps(_steps_text(self.cfg["learn_steps"])),
-                                 None, *self._tag("learn_steps"))
+        self.steps = StepsEditor(self, _parse_steps(_steps_text(self.cfg["learn_steps"])))
         card.body.addWidget(self.steps)
         self.add(card)
 
@@ -310,7 +302,7 @@ class SchedPage(Page):
         card.body.setContentsMargins(16, 12, 16, 14)
         self.relearn = StepsEditor(self,
                                    _parse_steps(_steps_text(self.cfg["relearn_steps"])),
-                                   W.T["paper2"], *self._tag("relearn_steps"))
+                                   W.T["paper2"])
         card.body.addWidget(self.relearn)
         self.add(card)
 
@@ -319,15 +311,11 @@ class SchedPage(Page):
         card = W.Card()
         card.body.setContentsMargins(16, 4, 16, 6)
         card.body.setSpacing(0)
-        self.grad = StepperRow(self, "毕业间隔", self.cfg["graduating"], 1, 365, 1, " 天",
-                               *self._tag("graduating"))
-        self.easy = StepperRow(self, "简单间隔", self.cfg["easy"], 1, 365, 1, " 天",
-                               *self._tag("easy"))
+        self.grad = StepperRow(self, "毕业间隔", self.cfg["graduating"], 1, 365, 1, " 天")
+        self.easy = StepperRow(self, "简单间隔", self.cfg["easy"], 1, 365, 1, " 天")
         self.ret = StepperRow(self, "目标保持率",
-                              round(float(self.cfg["retention"]) * 100), 70, 99, 1, " %",
-                              *self._tag("retention"))
-        self.maxiv = StepperRow(self, "最大间隔", self.cfg["max_interval"], 1, 36500, 30, " 天",
-                                *self._tag("max_interval"))
+                              round(float(self.cfg["retention"]) * 100), 70, 99, 1, " %")
+        self.maxiv = StepperRow(self, "最大间隔", self.cfg["max_interval"], 1, 36500, 30, " 天")
         for i, row in enumerate((self.grad, self.easy, self.ret, self.maxiv)):
             if i:
                 line = QFrame()
@@ -342,10 +330,8 @@ class SchedPage(Page):
         card = W.Card()
         card.body.setContentsMargins(16, 4, 16, 6)
         card.body.setSpacing(0)
-        self.newday = StepperRow(self, "每日新卡", self.cfg["new_per_day"], 0, 999, 5, " 张",
-                                 *self._tag("new_per_day"))
-        self.revday = StepperRow(self, "每日复习", self.cfg["review_per_day"], 0, 9999, 10, " 张",
-                                 *self._tag("review_per_day"))
+        self.newday = StepperRow(self, "每日新卡", self.cfg["new_per_day"], 0, 999, 5, " 张")
+        self.revday = StepperRow(self, "每日复习", self.cfg["review_per_day"], 0, 9999, 10, " 张")
         card.body.addWidget(self.newday)
         line = QFrame()
         line.setFixedHeight(1)
@@ -359,7 +345,6 @@ class SchedPage(Page):
         card = W.Card()
         card.body.setContentsMargins(16, 14, 16, 14)
         self.days = EasyDays(self, self.cfg.get("easy_days") or [1.0] * 7)
-        card.body.addWidget(_ScopeTag(*self._tag("easy_days")), 0, Qt.AlignLeft)
         card.body.addWidget(self.days)
         self.add(card)
 
@@ -372,8 +357,6 @@ class SchedPage(Page):
         t = QLabel("模糊随机性")
         t.setStyleSheet(f"background:transparent;font-size:15px;color:{W.T['ink']};")
         hl.addWidget(t, 0, Qt.AlignVCenter)
-        hl.addSpacing(6)
-        hl.addWidget(_ScopeTag(*self._tag("fuzz")), 0, Qt.AlignVCenter)
         hl.addStretch(1)
         self.fuzz = ToggleSwitch(bool(self.cfg.get("fuzz", True)))
         hl.addWidget(self.fuzz, 0, Qt.AlignVCenter)
@@ -383,27 +366,6 @@ class SchedPage(Page):
         self.body.addSpacing(84)      # 给固定底栏留出滚动余量
         self.stretch()
         self._add_footer()
-
-    # ---------- 作用域 ----------
-    def _tag(self, key: str):
-        """(标签文字, 颜色, 点击回调)：单独项可点回「继承全局」。"""
-        if key in self.overrides:
-            return ("单独", W.T["brand"], lambda k=key: self._inherit(k))
-        if self.is_deck:
-            return ("全局", W.T["ink3"], None)
-        return ("全局", W.T["ink3"], None)
-
-    def _inherit(self, key: str):
-        d = self.store.deck(self.deck_id)
-        if not d:
-            return
-        cfg = dict(d.get("config") or {})
-        if key in cfg:
-            cfg.pop(key, None)
-            d["config"] = cfg
-            self.store.save()
-            self.app.toast("已恢复继承全局")
-            self.build()
 
     # ---------- 小块 ----------
     def _section(self, title: str, hint: str = "") -> QWidget:
@@ -461,15 +423,12 @@ class SchedPage(Page):
 
     def _do_reset(self):
         from core import DEFAULT_SCHED
+        cfg = dict(DEFAULT_SCHED)
         if self.deck_id:
-            d = self.store.deck(self.deck_id)
-            if d is not None:
-                d.pop("config", None)
-                self.store.save()
-            self.app.toast("已恢复为继承全局")
+            self.store.set_deck_config(self.deck_id, **cfg)
         else:
-            self.store.set_global_sched(**dict(DEFAULT_SCHED))
-            self.app.toast("已恢复默认设置")
+            self.store.set_global_sched(**cfg)
+        self.app.toast("已恢复默认设置")
         self.build()
 
     # ---------- 保存 ----------
