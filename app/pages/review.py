@@ -605,7 +605,7 @@ class ReviewPage(QWidget):
         bottom_pad = self.app.chrome_bottom_padding()
         # 左右不设边距：评分条要通栏铺满；统计胶囊卡自己内缩 20
         # 底部不留额外空白：只保留系统手势条的安全内边距
-        self.bottom_lay.setContentsMargins(0, 8, 0, bottom_pad)
+        self.bottom_lay.setContentsMargins(0, 2, 0, bottom_pad)
         self.bottom_lay.setSpacing(10)
         outer.addWidget(self.bottom)
 
@@ -685,7 +685,7 @@ class ReviewPage(QWidget):
             gb = self.bottom.mapToGlobal(QPoint(0, 0))
             pos_bottom = vp.mapFromGlobal(gb)
             x = pos_bottom.x() + (self.bottom.width() - card.width()) // 2
-            y = pos_bottom.y() - card.height() - 2   # 与评分条保持一小段呼吸
+            y = pos_bottom.y() - card.height() - 6   # 与评分条保持一小段呼吸
         else:
             nx, ny = self._stats_norm
             x = int(nx * vp.width())
