@@ -305,14 +305,14 @@ class MainWindow(QMainWindow):
         col.addWidget(self.stack, 1)
 
         self.nav = QFrame()
-        self.nav.setFixedHeight(44)
+        self.nav.setFixedHeight(72)
         self.nav.setMinimumWidth(0)
         self.nav.setObjectName("navFrame")
         nav_outer = QHBoxLayout(self.nav)
-        nav_outer.setContentsMargins(12, 0, 12, 0)
+        nav_outer.setContentsMargins(10, 0, 10, 0)
         nav_outer.setSpacing(0)
         nav_outer.setSizeConstraint(QLayout.SetNoConstraint)
-        self.nav_bar = QFrame()
+        self.nav_bar = W.NavDock()
         self.nav_bar.setMinimumWidth(0)
         self.nav_bar.setObjectName("navBar")
         self.nav_bar.setStyleSheet("QFrame#navBar{background:transparent;border:none;}")
@@ -420,7 +420,7 @@ class MainWindow(QMainWindow):
             self.bg.update()
         # 底部 dock 铺主题深色：和顶部色带呼应，形成手帐封皮感
         self.nav.setStyleSheet(
-            f"QFrame#navFrame{{background:{t['deep']};border:none;}}"
+            "QFrame#navFrame{background:transparent;border:none;}"
         )
         self.nav_bar.setStyleSheet("QFrame#navBar{background:transparent;border:none;}")
         for b in self.nav_buttons.values():
@@ -519,10 +519,10 @@ class MainWindow(QMainWindow):
         # 44 是图标区，额外 26 只铺在底部；图标始终留在上面的 44 里。
         if hasattr(self, "nav"):
             pad = self.chrome_bottom_padding()
-            self.nav.setFixedHeight(44 + pad)
+            self.nav.setFixedHeight(72 + pad)
             outer = self.nav.layout()
             if outer is not None:
-                outer.setContentsMargins(12, 0, 12, pad)
+                outer.setContentsMargins(10, 0, 10, pad)
         # 顶部不再留任何空白：安卓窗口内容本来就从状态栏下方开始，
         # 再叠一次 safeArea 就会多出一条空带。页面顶栏贴住内容区顶部即可。
         if hasattr(self, "root_layout"):

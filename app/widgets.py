@@ -1276,6 +1276,17 @@ class StackBar(QWidget):
             x += seg
 
 
+class NavDock(QFrame):
+    """底部 dock 的深色圆角胶囊（图标区）。"""
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T["deep"]))
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 22, 22)
+
+
 class NavButton(QPushButton):
     """底部导航：只画图标（无文字），在圆角胶囊里垂直居中；选中态用主题色浅底。"""
 
@@ -1286,15 +1297,15 @@ class NavButton(QPushButton):
         self.setObjectName("tab")
         self.setCursor(Qt.PointingHandCursor)
         self.setCheckable(True)
-        self.setFixedHeight(44)
+        self.setFixedHeight(58)
 
     def sizeHint(self):
-        return QSize(80, 44)
+        return QSize(80, 58)
 
     def minimumSizeHint(self):
         # 只画一个图标，窄屏（360dp）下允许压缩到 36px，
         # 否则 4 个 80px 的按钮会把整窗顶宽，右侧被裁掉。
-        return QSize(36, 44)
+        return QSize(36, 58)
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -1309,8 +1320,8 @@ class NavButton(QPushButton):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(T["brand_soft"]))
             # 紧凑胶囊，只包住图标，不占满整个 tab 槽位
-            pw = min(62.0, w - 12.0)
-            p.drawRoundedRect(QRectF((w - pw) / 2, (h - 32) / 2, pw, 32), 12, 12)
+            pw = min(66.0, w - 10.0)
+            p.drawRoundedRect(QRectF((w - pw) / 2, (h - 46) / 2, pw, 46), 15, 15)
 
         pen = QPen(col, 1.8)
         pen.setCapStyle(Qt.RoundCap)
@@ -1318,7 +1329,7 @@ class NavButton(QPushButton):
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
         cx = w / 2
-        r = QRectF(cx - 10, (h - 20) / 2, 20, 20)
+        r = QRectF(cx - 12, (h - 24) / 2, 24, 24)
         self._icon(p, self.key, r)
 
     @staticmethod
