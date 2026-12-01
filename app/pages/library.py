@@ -1164,7 +1164,7 @@ class LibraryPage(Page):
             self.app.toast(f"「{d['name']}」已完成")
             self.build()
 
-        self._sheet(f"完成「{d['name']}」？", rows=[(f"确认完成（{n} 张卡片停止复习）", go)])
+        self._sheet(f"完成「{d['name']}」？", rows=[("确认完成", go)])
 
     def _new_sub_round(self, rid: str):
         def make(name):
@@ -1194,8 +1194,7 @@ class LibraryPage(Page):
         def go():
             self.store.delete_round(r["id"])
             self.build()
-        self._sheet(f"删除「{r['name']}」？", rows=[
-            ("确认删除（子圆桌与卡包移到上一层）", go)])
+        self._sheet(f"删除「{r['name']}」？", rows=[("确认删除", go)])
 
     def _delete_deck(self, d: dict):
         n = len(self.store.cards_of(d["id"]))
@@ -1204,8 +1203,7 @@ class LibraryPage(Page):
             self.store.delete_deck(d["id"])
             self.build()
 
-        self._sheet(f"删除「{d['name']}」？", rows=[
-            (f"确认删除（{n} 张卡片进回收站，可恢复）", go)])
+        self._sheet(f"删除「{d['name']}」？", rows=[("确认删除", go)])
 
 
 class PracticeMark(QWidget):
