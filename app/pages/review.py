@@ -380,7 +380,11 @@ class QuestPill(QPushButton):
 
 
 class StatsCard(QWidget):
-    """统计行的独立白色胶囊卡：和评分条分离，浮在它上面。"""
+    """统计行的独立白色胶囊卡：浮在评分条上方、可拖拽（和右下 home 键同范围）。
+
+    只在评分可见时显示：qa 翻面后、multi 提交后（can_rate=True）。
+    父控件是 scroll.viewport()，和 home 键共用坐标系与拖限幅。
+    """
 
     HEIGHT = 44
     SIDE = 20
@@ -388,8 +392,14 @@ class StatsCard(QWidget):
     def __init__(self, child, parent=None):
         super().__init__(parent)
         self.setFixedHeight(self.HEIGHT)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setCursor(Qt.OpenHandCursor)
         self._bg: str | None = None
+        self.on_drop = None
+        self._pressed = False
+        self._dragging = False
+        self._press_global = None
+        self._press_pos = None
+        self._moved = 0
         lay = QHBoxLayout(self)
         lay.setContentsMargins(self.SIDE, 0, self.SIDE, 0)
         lay.addStretch(1)
@@ -399,6 +409,41 @@ class StatsCard(QWidget):
     def set_bg(self, color: str | None):
         self._bg = color
         self.update()
+
+    # ---- 拖动 ----
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        self._pressed = True
+        self._dragging = False
+        self._moved = 0
+        self._press_global = e.globalPosition().toPoint()
+        self._press_pos = self.pos()
+        self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e):
+        if not self._pressed:
+            return
+        delta = e.globalPosition().toPoint() - self._press_global
+        self._moved = max(self._moved, abs(delta.x()) + abs(delta.y()))
+        if self._moved <= 3 and not self._dragging:
+            return
+        self._dragging = True
+        host = self.parentWidget()
+        x = self._press_pos.x() + delta.x()
+        y = self._press_pos.y() + delta.y()
+        x = max(6, min(x, host.width() - self.width() - 6))
+        y = max(6, min(y, host.height() - self.height() - 6))
+        self.move(x, y)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        self._pressed = False
+        self.setCursor(Qt.OpenHandCursor)
+        if self._dragging and callable(self.on_drop):
+            self.on_drop(self.pos())
+        self._dragging = False
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -571,6 +616,14 @@ class ReviewPage(QWidget):
         self.home_btn.bind(self._home_click)
         self.home_btn.on_drop = self._home_dropped
         self.home_btn.hide()
+        # StatsCard 位置持久化：和 home 键一样，按 viewport 比例存
+        saved_stats = self.store.settings.get("stats_pos")
+        self._stats_norm = None
+        if isinstance(saved_stats, (list, tuple)) and len(saved_stats) == 2:
+            try:
+                self._stats_norm = (float(saved_stats[0]), float(saved_stats[1]))
+            except (TypeError, ValueError):
+                self._stats_norm = None
         self.scroll.viewport().installEventFilter(self)
 
     # ------------------------------------------------------------ 生命周期
@@ -583,6 +636,7 @@ class ReviewPage(QWidget):
     def eventFilter(self, obj, ev):
         if obj is self.scroll.viewport() and ev.type() == QEvent.Resize:
             self._place_home()
+            self._place_stats()
         return super().eventFilter(obj, ev)
 
     def _place_home(self):
@@ -603,6 +657,35 @@ class ReviewPage(QWidget):
             b.move(x, y)
         b.raise_()
         b.show()
+
+    def _place_stats(self):
+        """把统计胶囊卡放到评分条正上方（或恢复上次拖动的位置）。
+
+        拖动范围和 home 键完全一致：均在 scroll.viewport 内 clamp 6px。
+        宽度跟随评分条（比评分条略窄 20px），始终浮在最上层。
+        """
+        card = getattr(self, "_stat_card", None)
+        if card is None:
+            return
+        vp = self.scroll.viewport()
+        # 宽度：比评分条略窄，左右各 10px 内缩（对齐评分条的视觉内缩）
+        bw = self.bottom.width() - 20
+        if bw > card.HEIGHT * 2:
+            card.setFixedWidth(bw)
+        if getattr(self, "_stats_norm", None) is None:
+            # 默认：贴在评分条正上方 10px
+            pos_bottom = self.bottom.mapTo(vp, QPoint(0, 0))
+            x = pos_bottom.x() + 10
+            y = pos_bottom.y() - card.height() - 10
+        else:
+            nx, ny = self._stats_norm
+            x = int(nx * vp.width())
+            y = int(ny * vp.height())
+        # 和 home 键同范围 clamp
+        x = max(6, min(x, vp.width() - card.width() - 6))
+        y = max(6, min(y, vp.height() - card.height() - 6))
+        card.move(x, y)
+        card.raise_()
 
     def _place_practice_wm(self):
         """把主动练习水印贴到题卡右上角（卡片换位置/尺寸都跟着走）。"""
@@ -631,6 +714,16 @@ class ReviewPage(QWidget):
         ny = max(0.0, min(1.0, pos.y() / h))
         self._home_norm = (nx, ny)
         self.store.settings["home_pos"] = [round(nx, 4), round(ny, 4)]
+        self.store.save()
+
+    def _stats_dropped(self, pos):
+        """StatsCard 拖完松手：和 home 键同样持久化。"""
+        vp = self.scroll.viewport()
+        w, h = max(1, vp.width()), max(1, vp.height())
+        nx = max(0.0, min(1.0, pos.x() / w))
+        ny = max(0.0, min(1.0, pos.y() / h))
+        self._stats_norm = (nx, ny)
+        self.store.settings["stats_pos"] = [round(nx, 4), round(ny, 4)]
         self.store.save()
 
     def resizeEvent(self, e):
@@ -845,6 +938,9 @@ class ReviewPage(QWidget):
 
         # 底部：返回 / 下一组
         W.clear_layout(self.bottom_lay)
+        # 总结页不显示统计胶囊卡（不再需要「新/学/复」提示）
+        if hasattr(self, "_stat_card"):
+            self._stat_card.hide()
         row = QWidget()
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 0, 0, 0)
@@ -1003,7 +1099,9 @@ class ReviewPage(QWidget):
         self.home_btn.set_on(self.mask_mode == "all"
                              and not getattr(self, "_blank_all", False))
         self._place_home()
+        self._place_stats()
         QTimer.singleShot(0, self._place_home)
+        QTimer.singleShot(0, self._place_stats)
 
     def _refresh_card_only(self):
         """只刷新卡片区和底部按钮状态（翻答案 / 选选项 / 提交），顶栏不动。"""
@@ -1091,8 +1189,8 @@ class ReviewPage(QWidget):
         self.area_lay.addStretch(1)
         if hasattr(self, "home_btn"):
             self.home_btn.hide()
-
-        W.clear_layout(self.bottom_lay)      # 等待期间不显示评分按钮
+        if hasattr(self, "_stat_card"):
+            self._stat_card.hide()
         self._bottom_ready = False           # 到点回来时重新建一次
         QTimer.singleShot(min(1000, max(200, left)), self.render)
 
@@ -1163,9 +1261,10 @@ class ReviewPage(QWidget):
             lambda: self._open_menu(chip, self._current_card))
         self._stat_chip = chip
 
-        # 统计行独立成卡（与评分条分离，始终显示）
-        self._stat_card = StatsCard(chip)
-        self.bottom_lay.addWidget(self._stat_card)
+        # 统计胶囊卡：不再进 bottom_lay，直接挂到 scroll.viewport 成为可拖拽浮标
+        # （和 home 键共用坐标系、拖动限幅、持久化位置）
+        self._stat_card = StatsCard(chip, parent=self.scroll.viewport())
+        self._stat_card.on_drop = self._stats_dropped
 
         # 翻面/提交/评分三态共用一个固定高度容器：高度取三者最高（评分态），
         # 这样「显示答案」前后底部底色高度一致，卡片区不会跟着上下跳。
@@ -1258,6 +1357,9 @@ class ReviewPage(QWidget):
         can_rate = not ((typ == "qa" and not ses.get("revealed"))
                         or (typ == "multi" and not ses.get("submitted")))
         self._rate_box.setVisible(can_rate)
+        # 统计胶囊卡只在评分可见时显示（qa 翻面后 / multi 提交后）
+        if hasattr(self, "_stat_card"):
+            self._stat_card.setVisible(can_rate)
         self._equalize_bottom()
 
     # ------------------------------------------------------------ 交互

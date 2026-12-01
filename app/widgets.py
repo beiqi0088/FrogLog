@@ -1688,11 +1688,15 @@ class RateSegment(ClickFrame):
             fill = fill.darker(115)
         elif self._hover:
             fill = fill.darker(108)
-        p.fillRect(self.rect(), fill)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(fill)
+        # 每块内缩 2px + 14px 圆角 → 块之间出现透明间隙
+        p.drawRoundedRect(self.rect().adjusted(2, 2, -2, -2), 14, 14)
 
 
 class RateBar(QFrame):
-    """底部评分条：四块实色方角，通栏、无间隙（AnkiDroid 风格）。"""
+    """底部评分条：四块圆角实色，块间有透明间隙。"""
 
     rated = Signal(int)
 
@@ -1705,8 +1709,8 @@ class RateBar(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
+        row.setContentsMargins(4, 0, 4, 0)    # 左右各留 4px 视觉内缩
+        row.setSpacing(6)                     # 块间 6px 透明间隙
         self.buttons = []
         for idx, name, color, _pale, _edge, _fg in rates:
             seg = RateSegment(idx, name, color)
