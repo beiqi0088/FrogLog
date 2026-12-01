@@ -655,7 +655,9 @@ class MainWindow(QMainWindow):
         if hasattr(page, "on_show"):
             page.on_show()
         # 安卓没有滚轮：页面里的 QScrollArea 必须装 QScroller 才能手指拖动
-        W.enable_touch_scroll_deep(page)
+        # （带 QTextEdit 的编辑页除外：手势会抢走长按/拖选，见 TOUCH_SCROLL）
+        if getattr(page, "TOUCH_SCROLL", True):
+            W.enable_touch_scroll_deep(page)
         self.nav.setVisible(key not in NO_NAV)
         if key in self.nav_buttons:
             self.nav_buttons[key].setChecked(True)

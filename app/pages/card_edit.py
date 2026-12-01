@@ -222,6 +222,9 @@ class _SelOverlay(QWidget):
 
 
 class CardEditPage(Page):
+    # 正文是 QTextEdit：页面级触摸滚动手势会抢走长按/拖选，这里只保留鼠标拖拽滚动
+    TOUCH_SCROLL = False
+
     def __init__(self, app, card_id: str | None = None, deck_id: str | None = None,
                  group: str | None = None):
         self.card_id = card_id
@@ -268,8 +271,12 @@ class CardEditPage(Page):
 
         # ---------------- 顶栏 ----------------
         self.text = QTextEdit()
+        # 让触摸走 Qt 的「合成鼠标」路径：否则部分安卓机型上 QTextEdit 直接吞掉
+        # Touch 事件，长按/拖选都不触发（表现为选区选不了、划选功能没反应）。
+        self.text.setAttribute(Qt.WA_AcceptTouchEvents, False)
+        self.text.viewport().setAttribute(Qt.WA_AcceptTouchEvents, False)
         self.text.setAcceptRichText(True)
-        self.text.setPlaceholderText("写问题…\n---\n写答案…\n\n选中文字后上方会浮出格式栏")
+        self.text.setPlaceholderText("写问题…\n---\n写答案…\n\n选中文字后用底部格式栏加格式")
         pal = self._pal()
         F.load_inline_html(self.text, self._compose(self.card),
                            front=pal.get("mask") or pal["label"],
@@ -323,7 +330,14 @@ class CardEditPage(Page):
         # 划选的框线画在正文之上（透明、不吃鼠标）
         self._sel_overlay = _SelOverlay(self.text, self)
         self._sel_overlay.raise_()
-        self._make_sel_bar()
+        # 长按只选中一个字/词（系统默认会一次选一大句），再用蓝色手柄扩选
+        self._lp_timer = QTimer(self)
+        self._lp_timer.setSingleShot(True)
+        self._lp_timer.timeout.connect(self._select_word_at_press)
+        self._lp_press = None
+        # 「挖空」并进系统浮动条（标准右键/长按菜单），不再自己浮一条挡住选区
+        self.text.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.text.customContextMenuRequested.connect(self._text_menu)
         self.text.installEventFilter(self)
         self.text.viewport().installEventFilter(self)
         self.text.verticalScrollBar().valueChanged.connect(self._refresh_overlay)
@@ -393,12 +407,6 @@ class CardEditPage(Page):
         self.save_btn = save
 
         return row
-
-    def _paste_plain(self):
-        from PySide6.QtGui import QGuiApplication
-        t = QGuiApplication.clipboard().text()
-        if t:
-            self.text.insertPlainText(t)
 
     def _open_templates(self):
         """更换模板：先静默保存草稿，再跳到模板页面（点一下即时换肤）。"""
@@ -532,8 +540,6 @@ class CardEditPage(Page):
         if not editing:
             if hasattr(self, "bottom_bar"):
                 self.bottom_bar.hide()
-            if hasattr(self, "_sel_bar"):
-                self._sel_bar.hide()
         else:
             # 编辑态格式条常驻：不依赖正文焦点，键盘弹出/收起的瞬间也不会消失。
             self._show_bottom(True)
@@ -549,15 +555,36 @@ class CardEditPage(Page):
                 # 若在这里隐藏，键盘起来后条就再也不出现（这正是「有键盘时看不到」的原因）。
                 if self._mode != "edit":
                     self._show_bottom(False)
-                sel = getattr(self, "_sel_bar", None)
-                if sel is not None:
-                    sel.hide()
         elif text is not None and obj is text.viewport():
-            if ev.type() == QEvent.MouseButtonRelease and self.multi_mode:
-                self._collect_multi()
+            if ev.type() == QEvent.MouseButtonPress:
+                if ev.button() == Qt.LeftButton:
+                    self._lp_press = ev.position().toPoint()
+                    self._lp_timer.start(380)
+            elif ev.type() == QEvent.MouseMove:
+                if (self._lp_press is not None
+                        and (ev.position().toPoint() - self._lp_press).manhattanLength() > 8):
+                    self._lp_timer.stop()
+            elif ev.type() == QEvent.MouseButtonRelease:
+                self._lp_timer.stop()
+                if self.multi_mode:
+                    self._collect_multi()
             elif ev.type() == QEvent.Resize:
                 self._refresh_overlay()
         return super().eventFilter(obj, ev)
+
+    def _select_word_at_press(self):
+        """长按：只选光标下的一个字/词，手柄再往外拖。"""
+        pos = getattr(self, "_lp_press", None)
+        if pos is None or self._mode != "edit":
+            return
+        cur = self.text.cursorForPosition(pos)
+        a, b = F.word_span_at(self.text.document().toPlainText(), cur.position())
+        if b <= a:
+            return
+        c = QTextCursor(self.text.document())
+        c.setPosition(a)
+        c.setPosition(b, QTextCursor.KeepAnchor)
+        self.text.setTextCursor(c)
 
     def _show_bottom(self, on: bool):
         """编辑模式下格式条常驻在可见区底部（参考图 2 / 图 4）。
@@ -1016,74 +1043,33 @@ class CardEditPage(Page):
             self._toggle_multi()          # 收起划选（清框、开关关掉）
             self.app.toast("已挖空，已退出划选")
 
-    # ------------------------------------------------------------ 选中浮条
-    def _make_sel_bar(self):
-        """选中文字时浮出来的小工具条：复制 / 粘贴 / 全选 / 挖空。"""
-        bar = QFrame(self.text.viewport())
-        bar.setObjectName("selBar")
-        bar.setStyleSheet(
-            f"QFrame#selBar{{background:{W.T['panel']};"
-            f"border:1px solid {W.T['line']};border-radius:12px;}}")
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.setSpacing(4)
-        for text, tip, fn in (
-            ("复制", "复制选中的文字", self._sel_copy),
-            ("粘贴", "粘贴为纯文本", self._paste_plain),
-            ("全选", "选中全部文字", self.text.selectAll),
-            ("挖空", "把选中的文字挖成填空", self._sel_cloze),
-        ):
-            b = QPushButton(text)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFocusPolicy(Qt.NoFocus)
-            b.setFixedHeight(28)
-            b.setToolTip(tip)
-            b.setStyleSheet(
-                f"QPushButton{{background:{W.T['paper2']};color:{W.T['ink2']};border:none;"
-                f"border-radius:8px;font-size:13px;padding:0 9px;}}"
-                f"QPushButton:hover{{background:{W.T['brand_soft']};color:{W.T['brand']};}}")
-            b.clicked.connect(lambda _=False, f=fn: self._sel_bar_action(f))
-            lay.addWidget(b)
-        bar.hide()
-        self._sel_bar = bar
-        self.text.selectionChanged.connect(self._sync_sel_bar)
-        self.text.verticalScrollBar().valueChanged.connect(lambda _=0: bar.hide())
+    # ------------------------------------------------------------ 系统浮动条
+    def _text_menu(self, pos):
+        """长按/右键：用系统标准浮动条，并在末尾追加「挖空」。
 
-    def _sel_bar_action(self, fn):
-        fn()
-        self.text.setFocus()
-        self._sync_sel_bar()
-
-    def _sel_copy(self):
-        self.text.copy()
-
-    def _sel_cloze(self):
-        self._fmt_cloze()
-
-    def _sync_sel_bar(self):
-        bar = getattr(self, "_sel_bar", None)
-        if bar is None:
+        不再自己浮一条工具条压在选区上（会挡住蓝色选择手柄，导致没法调整选区）。
+        """
+        menu = self._build_text_menu()
+        if menu is None:
             return
-        if self._mode != "edit" or not self.text.hasFocus() or not self.text.textCursor().hasSelection():
-            bar.hide()
-            return
-        bar.adjustSize()
+        self._text_menu_ref = menu        # QMenu.exec 期间保持引用
+        menu.exec(self.text.viewport().mapToGlobal(pos))
+        self._text_menu_ref = None
+
+    def _build_text_menu(self):
+        menu = self.text.createStandardContextMenu()
+        if menu is None:
+            return None
+        menu.addSeparator()
+        act = menu.addAction("挖空")
         cur = self.text.textCursor()
-        c1 = QTextCursor(cur)
-        c1.setPosition(cur.selectionStart())
-        c2 = QTextCursor(cur)
-        c2.setPosition(cur.selectionEnd())
-        r1 = self.text.cursorRect(c1)
-        r2 = self.text.cursorRect(c2)
-        vp = self.text.viewport()
-        w, h = bar.width(), bar.height()
-        x = max(4, min(r1.left() - 8, vp.width() - w - 4))
-        y = r1.top() - h - 6          # 优先放在选区上方
-        if y < 2:
-            y = r2.bottom() + 8       # 上面放不下就放到选区末尾下方
-        bar.move(x, max(2, y))
-        bar.show()
-        bar.raise_()
+        ready = cur.hasSelection()
+        if not ready:
+            a, b = F.word_span_at(self.text.document().toPlainText(), cur.position())
+            ready = b > a
+        act.setEnabled(ready)
+        act.triggered.connect(self._fmt_cloze)
+        return menu
 
     def _pal(self) -> dict:
         deck = self.store.deck((self.card or {}).get("deck_id")) or {}

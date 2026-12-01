@@ -441,8 +441,50 @@ def _need_selection(editor, notify, msg: str) -> bool:
     return True
 
 
+def _is_han(ch: str) -> bool:
+    return "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
+
+
+def word_span_at(text: str, pos: int) -> tuple[int, int]:
+    """光标处的一个「字/词」范围：中文取 1~2 个汉字，英文/数字取整词。
+
+    挖空默认只挖这么小一段，避免一下子把整句都挖掉；要更长的空可以拖选手柄。
+    """
+    n = len(text or "")
+    if n == 0:
+        return 0, 0
+    pos = max(0, min(pos, n - 1))
+    ch = text[pos]
+    if ch in "\r\n":
+        return pos, pos
+    if _is_han(ch):
+        end = pos
+        while end < n and _is_han(text[end]) and end < pos + 2:
+            end += 1
+        return pos, end
+    if ch.isalnum() or ch == "_":
+        a = pos
+        while a > 0 and (text[a - 1].isalnum() or text[a - 1] == "_"):
+            a -= 1
+        b = pos
+        while b < n and (text[b].isalnum() or text[b] == "_"):
+            b += 1
+        return a, b
+    return pos, min(n, pos + 1)
+
+
 def apply_cloze(editor, notify=None, group: int = 1, line_color: str | None = None):
-    """挖空：编辑器里显示成「模板色下划线」，存成 <span class="cloze">。"""
+    """挖空：编辑器里显示成「模板色下划线」，存成 <span class="cloze">。
+
+    没有选区时不强制要求先划一大段：从光标所在的字/词开始挖。
+    """
+    cursor = editor.textCursor()
+    if not cursor.hasSelection():
+        a, b = word_span_at(editor.document().toPlainText(), cursor.position())
+        if b > a:
+            cursor.setPosition(a)
+            cursor.setPosition(b, QTextCursor.KeepAnchor)
+            editor.setTextCursor(cursor)
     if not _need_selection(editor, notify, "请先选中要挖空的文字"):
         return
     fmt = QTextCharFormat()
