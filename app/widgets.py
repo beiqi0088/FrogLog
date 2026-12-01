@@ -217,22 +217,6 @@ class _OvershootGuard(QObject):
         # 双保险：area 和 viewport 都装 filter
         area.installEventFilter(self)
         self._vp.installEventFilter(self)
-        # 惯性滚到边界立刻停（只在松手后的 Scrolling 状态；Dragging 不拦，
-        # 否则贴着边缘时无法反向拖回，会像卡死）
-        bar = area.verticalScrollBar()
-        if bar is not None:
-            bar.valueChanged.connect(self._on_bar_value)
-
-    def _on_bar_value(self, value):
-        bar = self._area.verticalScrollBar()
-        if bar is None:
-            return
-        scroller = QScroller.scroller(self._vp)
-        if scroller is None:
-            return
-        if scroller.state() == QScroller.State.Scrolling:
-            if value <= bar.minimum() or value >= bar.maximum():
-                scroller.stop()
 
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Type.Scroll and isinstance(ev, QScrollEvent):
@@ -264,8 +248,7 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
-    # 视口钉死 + 全量接管滚动事件：两层一起上，边缘回弹无论走哪条路径都显示不出来。
-    _PINS.append(_ViewportPin(vp))
+    # 只保留轻量的越界限幅守卫（无定时器、无边缘 stop），避免旧实现的卡顿源
     _PINS.append(_OvershootGuard(area))
 
     scroller = QScroller.scroller(vp)
@@ -283,45 +266,15 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         props.setScrollMetric(metric.OvershootDragResistanceFactor, 1.0)
     except Exception:
         pass
-    # 立即分发按下事件；惯性滑动中点按也直接响应，不必先点一次停滚动。
+    # 其余速度/减速一律用 Qt 默认值：之前自定义的减速和速度上限在部分安卓机上
+    # 会和系统触摸节奏打架，表现为滑动一顿一顿。只保留必要的两项。
     props.setScrollMetric(metric.MousePressEventDelay, 0.0)
-    props.setScrollMetric(metric.MaximumClickThroughVelocity, 1.0)
-    # 对手指速度做平滑，避免每帧速度忽高忽低造成一顿一顿的观感。
-    try:
-        props.setScrollMetric(metric.DragVelocitySmoothingFactor, 0.55)
-    except Exception:
-        pass
-    # 松手后保留惯性，但压低减速度系数，让一次滑动能自然多走一段。
-    try:
-        props.setScrollMetric(metric.DecelerationFactor, 0.09)
-        props.setScrollMetric(metric.MaximumVelocity, 5200.0)
-    except Exception:
-        pass
-    # 滚动帧率固定 60，减少拖动时的掉帧卡顿。
     try:
         props.setScrollMetric(metric.FrameRate,
                               QScrollerProperties.FrameRates.Fps60)
     except Exception:
         pass
     scroller.setScrollerProperties(props)
-
-    # 惯性滚到顶/底时立刻停住。
-    # 之前的保护逻辑在“手指还在拖动”时也会误停，导致页面卡死/回弹；
-    # 这里只处理 Scrolling（松手后的惯性）状态：一旦滚动条已经到边界，
-    # 说明这一帧已经到头了，直接 stop，避免 QScroller 继续往外甩再弹回来。
-    # Dragging（手指按住）状态不受影响，顶/底依然可以正常反向拖回。
-    bar = area.verticalScrollBar()
-    if bar is not None:
-        def _stop_at_edge(_value):
-            try:
-                if scroller.state() != QScroller.State.Scrolling:
-                    return
-                v = bar.value()
-                if v <= bar.minimum() or v >= bar.maximum():
-                    scroller.stop()
-            except Exception:
-                pass
-        bar.valueChanged.connect(_stop_at_edge)
 
 
 def enable_touch_scroll_deep(root: QWidget) -> None:
@@ -2204,7 +2157,18 @@ class TemplateTile(ClickFrame):
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 12, 12)
 
 
+def _on_android() -> bool:
+    import os as _os
+    import sys as _sys
+    return (_sys.platform == "android"
+            or bool(_os.environ.get("ANDROID_PRIVATE")
+                    or _os.environ.get("ANDROID_ARGUMENT")))
+
+
 def shadow(w: QWidget, radius=24, alpha=38, dy=8):
+    # 安卓上 QGraphicsDropShadowEffect 走软件渲染，滚动时会明显掉帧：直接不装。
+    if _on_android():
+        return
     eff = QGraphicsDropShadowEffect(w)
     eff.setBlurRadius(radius)
     eff.setOffset(0, dy)

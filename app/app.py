@@ -669,6 +669,15 @@ class MainWindow(QMainWindow):
                     return
                 if key in self.nav_buttons:
                     cache[key] = page
+                    # 只留最近 3 个页面：手机上同时挂太多整页控件会拖慢滚动
+                    while len(cache) > 3:
+                        victim = next((k for k in cache if cache[k] is not page), None)
+                        if victim is None:
+                            break
+                        old_page = cache.pop(victim)
+                        if old_page is not self.stack.currentWidget():
+                            self.stack.removeWidget(old_page)
+                            old_page.deleteLater()
             if self.stack.indexOf(page) < 0:
                 self.stack.addWidget(page)
             self.stack.setCurrentWidget(page)
