@@ -305,7 +305,7 @@ class MainWindow(QMainWindow):
         col.addWidget(self.stack, 1)
 
         self.nav = QFrame()
-        self.nav.setFixedHeight(72)
+        self.nav.setFixedHeight(65)
         self.nav.setMinimumWidth(0)
         self.nav.setObjectName("navFrame")
         nav_outer = QHBoxLayout(self.nav)
@@ -517,7 +517,7 @@ class MainWindow(QMainWindow):
         self._sys_bottom = bottom
         # dock 铺满到屏幕最底：不再给系统手势条留额外色带（用户要求去掉那条间距）。
         if hasattr(self, "nav"):
-            self.nav.setFixedHeight(72)
+            self.nav.setFixedHeight(65)
             outer = self.nav.layout()
             if outer is not None:
                 outer.setContentsMargins(0, 0, 0, 0)
