@@ -924,18 +924,30 @@ class CardEditPage(Page):
             return
         self._multi_hist.append(list(self._multi_sel))
         self._multi_future.clear()
+        # 只有「整段都落在某个已有的框里」才算取消；跨出框外的是在扩大选区
+        covered = any(a <= s and e <= b for a, b in self._multi_sel)
         hit = [r for r in self._multi_sel if r[0] < e and s < r[1]]
-        if toggle and hit:
-            # 再划一次同一段 = 取消这些框
-            self._multi_sel = [r for r in self._multi_sel if r not in hit]
+        if toggle and covered:
+            # 再划一次已有的框 = 只取消被划到的那部分，其它框保持不动
+            left: list[tuple[int, int]] = []
+            for a, b in self._multi_sel:
+                if not (a < e and s < b):
+                    left.append((a, b))       # 没被划到：原样保留
+                    continue
+                if a < s:                     # 划到框的右半段：留下左半段
+                    left.append((a, s))
+                if e < b:                     # 划到框的左半段：留下右半段
+                    left.append((e, b))
+            self._multi_sel = sorted(r for r in left if r[1] > r[0])
             self._paint_multi()
             self._refresh_undo_btns()
-            self.app.toast("已取消这句的划选")
+            self.app.toast("已取消划选的这段")
             return
         rs = sorted(self._multi_sel + [(s, e)])
         merged: list[tuple[int, int]] = []
         for a, b in rs:
-            if merged and a <= merged[-1][1]:
+            # 只合并真正重叠的，首尾相接的保持两个框，便于单独取消
+            if merged and a < merged[-1][1]:
                 merged[-1] = (merged[-1][0], max(merged[-1][1], b))
             else:
                 merged.append((a, b))
