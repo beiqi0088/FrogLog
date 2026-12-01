@@ -379,7 +379,7 @@ class SchedPage(Page):
     # ---------- 恢复默认 ----------
     def _reset_default(self):
         W.Sheet(self, "恢复默认设置？",
-                rows=[("确认恢复", self._do_reset)]).show_sheet()
+                rows=[("确认恢复", self._do_reset)], center=True).show_sheet()
 
     def _do_reset(self):
         from core import DEFAULT_SCHED

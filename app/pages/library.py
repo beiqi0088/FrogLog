@@ -1099,13 +1099,14 @@ class LibraryPage(Page):
         self.build()
 
     # ---------------- 新建 / 行操作：全部走页面内弹层 ----------------
-    def _sheet(self, title, rows=None, on_text=None, placeholder="名称", initial=""):
-        W.Sheet(self, title, rows=rows, on_text=on_text,
-                placeholder=placeholder, initial=initial).show_sheet()
+    def _sheet(self, title, rows=None, on_text=None, placeholder="名称", initial="",
+               center=False):
+        W.Sheet(self, title, rows=rows, on_text=on_text, placeholder=placeholder,
+                initial=initial, center=center).show_sheet()
 
     def _confirm(self, title: str, on_ok):
-        """删除确认也用弹层：一个「确认」入口 + 取消，不再用 QMessageBox。"""
-        self._sheet(title, rows=[("确认", on_ok)])
+        """删除确认也用弹层：一个居中的「确认」入口 + 取消，不再用 QMessageBox。"""
+        self._sheet(title, rows=[("确认", on_ok)], center=True)
 
     def _add_menu(self, anchor=None, with_manage: bool = False):
         rows = [("新建圆桌", self._new_round), ("新建卡包", self._new_deck)]
@@ -1164,7 +1165,7 @@ class LibraryPage(Page):
             self.app.toast(f"「{d['name']}」已完成")
             self.build()
 
-        self._sheet(f"完成「{d['name']}」？", rows=[("确认完成", go)])
+        self._sheet(f"完成「{d['name']}」？", rows=[("确认完成", go)], center=True)
 
     def _new_sub_round(self, rid: str):
         def make(name):
@@ -1194,7 +1195,7 @@ class LibraryPage(Page):
         def go():
             self.store.delete_round(r["id"])
             self.build()
-        self._sheet(f"删除「{r['name']}」？", rows=[("确认删除", go)])
+        self._sheet(f"删除「{r['name']}」？", rows=[("确认删除", go)], center=True)
 
     def _delete_deck(self, d: dict):
         n = len(self.store.cards_of(d["id"]))
@@ -1203,7 +1204,7 @@ class LibraryPage(Page):
             self.store.delete_deck(d["id"])
             self.build()
 
-        self._sheet(f"删除「{d['name']}」？", rows=[("确认删除", go)])
+        self._sheet(f"删除「{d['name']}」？", rows=[("确认删除", go)], center=True)
 
 
 class PracticeMark(QWidget):

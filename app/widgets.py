@@ -1284,7 +1284,8 @@ class Sheet(QWidget):
     """
 
     def __init__(self, host, title: str, rows=None, on_text=None,
-                 placeholder: str = "名称", parent_hint: str = "", initial: str = ""):
+                 placeholder: str = "名称", parent_hint: str = "", initial: str = "",
+                 center: bool = False):
         super().__init__(host.window() if host is not None else None)
         self._host = host.window() if host is not None else self
         self._rows = list(rows or [])
@@ -1347,8 +1348,10 @@ class Sheet(QWidget):
                 b.setCursor(Qt.PointingHandCursor)
                 b.setFixedHeight(46)
                 b.setStyleSheet(
-                    f"QPushButton{{background:transparent;border:none;text-align:left;"
-                    f"padding:0 10px;border-radius:11px;font-size:15px;color:{T['ink']};}}"
+                    f"QPushButton{{background:transparent;border:none;"
+                    f"text-align:{'center' if center else 'left'};"
+                    f"padding:0 {0 if center else 10}px;border-radius:11px;"
+                    f"font-size:15px;color:{T['ink']};}}"
                     f"QPushButton:hover{{background:{T['paper2']};}}")
                 b.clicked.connect(lambda _=False, f=fn: self._run(f))
                 pl.addWidget(b)
