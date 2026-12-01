@@ -604,7 +604,8 @@ class ReviewPage(QWidget):
         # 都保持相同高度，按钮不会先贴底、随后再向上跳。
         bottom_pad = self.app.chrome_bottom_padding()
         # 左右不设边距：评分条要通栏铺满；统计胶囊卡自己内缩 20
-        self.bottom_lay.setContentsMargins(0, 8, 0, 10 + bottom_pad)
+        # 底部不留额外空白：只保留系统手势条的安全内边距
+        self.bottom_lay.setContentsMargins(0, 8, 0, bottom_pad)
         self.bottom_lay.setSpacing(10)
         outer.addWidget(self.bottom)
 
