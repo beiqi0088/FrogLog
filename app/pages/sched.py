@@ -354,6 +354,13 @@ class SchedPage(Page):
 
     def _add_footer(self):
         """底部固定「保存」条：不跟内容滚动，随时可点。"""
+        # 页面每次 build 都会重来一遍：先把上一条底栏拆掉，避免叠加出好几排
+        old = getattr(self, "_foot", None)
+        if old is not None:
+            self.outer.removeWidget(old)
+            old.setParent(None)
+            old.deleteLater()
+            self._foot = None
         foot = QFrame()
         foot.setObjectName("schedFoot")
         foot.setStyleSheet(
@@ -374,6 +381,7 @@ class SchedPage(Page):
         btn.setFixedHeight(52)
         btn.clicked.connect(self._save)
         lay.addWidget(btn, 1)
+        self._foot = foot
         self.outer.addWidget(foot)
 
     # ---------- 恢复默认 ----------
