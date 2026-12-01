@@ -515,14 +515,12 @@ class MainWindow(QMainWindow):
                 bottom = max(0, margins.bottom())
         self._sys_top = top
         self._sys_bottom = bottom
-        # dock 固定采用「点击手势条后」的高度，不能随启动初期 0 → 真实 Insets 跳动。
-        # 44 是图标区，额外 26 只铺在底部；图标始终留在上面的 44 里。
+        # dock 铺满到屏幕最底：不再给系统手势条留额外色带（用户要求去掉那条间距）。
         if hasattr(self, "nav"):
-            pad = self.chrome_bottom_padding()
-            self.nav.setFixedHeight(72 + pad)
+            self.nav.setFixedHeight(72)
             outer = self.nav.layout()
             if outer is not None:
-                outer.setContentsMargins(0, 0, 0, pad)
+                outer.setContentsMargins(0, 0, 0, 0)
         # 顶部不再留任何空白：安卓窗口内容本来就从状态栏下方开始，
         # 再叠一次 safeArea 就会多出一条空带。页面顶栏贴住内容区顶部即可。
         if hasattr(self, "root_layout"):
