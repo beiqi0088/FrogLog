@@ -360,11 +360,36 @@ class SchedPage(Page):
             f"QFrame#schedFoot{{background:{W.T['page']};border:none;}}")
         lay = QHBoxLayout(foot)
         lay.setContentsMargins(16, 8, 16, 12)
+        lay.setSpacing(10)
+        reset = QPushButton("恢复默认")
+        reset.setCursor(Qt.PointingHandCursor)
+        reset.setFixedSize(96, 52)
+        reset.setStyleSheet(
+            f"QPushButton{{background:{W.T['paper2']};border:none;border-radius:14px;"
+            f"font-size:14px;font-weight:700;color:{W.T['ink2']};}}"
+            f"QPushButton:pressed{{background:{W.T['brand_soft']};}}")
+        reset.clicked.connect(self._reset_default)
+        lay.addWidget(reset)
         btn = W.PrimaryButton("保存")
         btn.setFixedHeight(52)
         btn.clicked.connect(self._save)
-        lay.addWidget(btn)
+        lay.addWidget(btn, 1)
         self.outer.addWidget(foot)
+
+    # ---------- 恢复默认 ----------
+    def _reset_default(self):
+        W.Sheet(self, "恢复默认设置？",
+                rows=[("确认恢复", self._do_reset)]).show_sheet()
+
+    def _do_reset(self):
+        from core import DEFAULT_SCHED
+        cfg = dict(DEFAULT_SCHED)
+        if self.deck_id:
+            self.store.set_deck_config(self.deck_id, **cfg)
+        else:
+            self.store.set_global_sched(**cfg)
+        self.app.toast("已恢复默认设置")
+        self.build()
 
     # ---------- 保存 ----------
     def _save(self):
