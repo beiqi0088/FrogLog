@@ -445,10 +445,58 @@ def _is_han(ch: str) -> bool:
     return "\u3400" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff"
 
 
-def word_span_at(text: str, pos: int) -> tuple[int, int]:
-    """光标处的一个「字/词」范围：中文只取 1 个汉字，英文/数字取整词。
+# 中文词语/成语词典：由 jieba 的 dict.txt 筛选（常用词 + 成语标记词条），
+# 只保留「词语 词频」两列，安卓/桌面都直接读同一份文本，不依赖第三方 Python 包。
+_HAN_WORDS: dict[str, int] | None = None
+_MAX_HAN_WORD = 8
 
-    挖空默认只挖这么小一段，避免一下子把整句都挖掉；要更长的空可以拖选手柄。
+
+def _han_words() -> dict[str, int]:
+    global _HAN_WORDS
+    if _HAN_WORDS is not None:
+        return _HAN_WORDS
+    words: dict[str, int] = {}
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chinese_words.txt")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                word, sep, freq = line.strip().partition(" ")
+                if sep and word and freq.isdigit():
+                    words[word] = int(freq)
+    except OSError:
+        pass
+    _HAN_WORDS = words
+    return words
+
+
+def _han_word_span(text: str, pos: int) -> tuple[int, int]:
+    """选中的字若能和相邻汉字组成词语/成语，扩到最长、最常用的那个词。"""
+    n = len(text)
+    words = _han_words()
+    best_key = None
+    best = None
+    for start in range(max(0, pos - _MAX_HAN_WORD + 1), pos + 1):
+        if not _is_han(text[start]):
+            continue
+        for end in range(start + 2, min(n, start + _MAX_HAN_WORD) + 1):
+            if not _is_han(text[end - 1]):
+                break
+            if end <= pos:
+                continue
+            freq = words.get(text[start:end])
+            if freq is None:
+                continue
+            center = (start + end) / 2
+            key = (end - start, freq, -abs(center - (pos + 0.5)), -start)
+            if best_key is None or key > best_key:
+                best_key, best = key, (start, end)
+    return best or (pos, pos + 1)
+
+
+def word_span_at(text: str, pos: int) -> tuple[int, int]:
+    """光标处的一个「字/词」：中文扩成完整词语/成语，英文/数字取整词。
+
+    中文不成词时仍只选 1 个汉字；要更长的空可以继续拖选手柄。
     """
     n = len(text or "")
     if n == 0:
@@ -458,7 +506,7 @@ def word_span_at(text: str, pos: int) -> tuple[int, int]:
     if ch in "\r\n":
         return pos, pos
     if _is_han(ch):
-        return pos, pos + 1
+        return _han_word_span(text, pos)
     if ch.isalnum() or ch == "_":
         a = pos
         while a > 0 and (text[a - 1].isalnum() or text[a - 1] == "_"):

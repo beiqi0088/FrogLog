@@ -191,7 +191,7 @@ def _bar_icon(kind: str, color: str | None = None) -> QIcon:
 
 
 class _SelOverlay(QWidget):
-    """挖空下划线 + 划选虚线框：画在正文之上，透明、不吃鼠标。"""
+    """挖空下划线 + 划选细边框：画在正文之上，透明、不吃鼠标。"""
 
     CLOZE_LINE = "#FF4D1A"     # 醒目的橘红（不再跟主题/模板）
     SELECT_BLUE = "#12A5FF"    # 醒目的天蓝
@@ -212,17 +212,18 @@ class _SelOverlay(QWidget):
             p.setBrush(QColor(self.CLOZE_LINE))
             for x, y, w, h in clozes:
                 p.drawRect(QRectF(x, y + h - 2.0, w, 2.0))
-        # 2) 划词：天蓝底色（不再画虚线框）
-        # 已经收进框里的范围 + 正在拖选的范围都画，手指划到哪就标到哪。
+        # 2) 划选：只画天蓝细边框，不铺浅底色。
+        # 已经收进框里的范围 + 正在拖选的范围都画，手指划到哪就框到哪。
         rects = self._page._multi_rects()
         if self._page.multi_mode:
             rects = rects + self._page._selection_rects()
         if not rects:
             return
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(18, 165, 255, 58))
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(QPen(QColor(self.SELECT_BLUE), 1.0))
+        p.setBrush(Qt.NoBrush)
         for x, y, w, h in rects:
-            p.drawRect(QRectF(x, y + 1.0, w, h - 1.0))
+            p.drawRect(QRectF(x - 0.5, y + 0.5, w + 1.0, max(1.0, h - 1.0)))
 
 
 class CardEditPage(Page):
@@ -458,7 +459,7 @@ class CardEditPage(Page):
         lay.setSpacing(2)
 
         for kind, tip, fn in [
-            ("multi", "划词：手指划过文字即标出颜色，多处可累积；再点一次退出", self._toggle_multi),
+            ("multi", "划选：拖过文字用细框标记，多处可累积；再点挖空统一挖空", self._toggle_multi),
             ("cloze", f"挖空（{F.FORMAT_SHORTCUTS['cloze']}）", self._fmt_cloze),
             ("line", "插入墨线 ---", self._fmt_inkline),
             ("bold", f"加粗（{F.FORMAT_SHORTCUTS['bold']}）", self._fmt_bold),
@@ -858,6 +859,18 @@ class CardEditPage(Page):
         u.setEnabled(bool(self._multi_hist) or doc.isUndoAvailable())
         r.setEnabled(bool(self._multi_future) or doc.isRedoAvailable())
 
+    def _apply_multi_visuals(self):
+        """划选时无光标、无浅底色，只用覆盖层的细框表示选区。"""
+        if not hasattr(self, "text"):
+            return
+        self.text.setCursorWidth(0 if self.multi_mode else 1)
+        tp = self.text.palette()
+        tp.setColor(QPalette.Highlight,
+                    QColor(0, 0, 0, 0) if self.multi_mode else QColor(18, 165, 255, 90))
+        tp.setColor(QPalette.HighlightedText, QColor(W.T["ink"]))
+        self.text.setPalette(tp)
+        self._refresh_overlay()
+
     def _toggle_multi(self):
         self.multi_mode = not self.multi_mode
         btn = getattr(self, "multi_btn", None)
@@ -867,11 +880,14 @@ class CardEditPage(Page):
             self._multi_sel.clear()
             self._multi_hist.clear()
             self._multi_future.clear()
-            self._paint_multi()
-            self._refresh_undo_btns()
-            self.app.toast("已退出划词")
+            self.app.toast("已退出划选")
         else:
-            self.app.toast("划词：手指划过文字即标色，再点格式")
+            # 清掉进入划选前的普通选区，避免出现光标和原生选中底色。
+            self._sink_cursor(self.text.textCursor().position())
+            self.app.toast("划选：拖过文字用细框标记，再点挖空")
+        self._apply_multi_visuals()
+        self._paint_multi()
+        self._refresh_undo_btns()
         if self._mode == "edit":
             self.text.setFocus()
             self._show_bottom(True)
@@ -912,7 +928,7 @@ class CardEditPage(Page):
         self.text.setTextCursor(c)
 
     def _paint_multi(self):
-        """划选的范围用虚线框圈出来（画在正文上方的透明层里）。"""
+        """划选的范围用细边框圈出来（画在正文上方的透明层里）。"""
         self._refresh_overlay()
 
     def _rects_for(self, ranges) -> list:
@@ -1139,12 +1155,12 @@ class CardEditPage(Page):
 
     # ------------------------------------------------------------ 格式动作
     def _fmt_cloze(self):
-        """挖空：把所有划词的框一起挖掉，然后退出划词模式。"""
+        """挖空：当前选区和所有划选框一起挖掉，然后退出划选模式。"""
         was_multi = self.multi_mode
         self._each_range(lambda ed: F.apply_cloze(ed, notify=None))
         if was_multi:
-            self._toggle_multi()          # 收起划词（清框、开关关掉）
-            self.app.toast("已挖空，已退出划词")
+            self._toggle_multi()          # 收起划选（清框、开关关掉）
+            self.app.toast("已挖空，已退出划选")
 
     # ------------------------------------------------ 安卓浮条 → 挖空（脚本文桥）
     @staticmethod
@@ -1201,23 +1217,20 @@ class CardEditPage(Page):
             return
 
     def _fmt_cloze_toolbar(self):
-        """浮条「挖空」：长按只挖落点处的一个字/词，不再整句挖空。"""
-        text = self.text.document().toPlainText()
+        """浮条「挖空」：已有选区/划选框就全部挖空，不再缩成其中一个字。"""
         cur = self.text.textCursor()
-        pos = getattr(self, "_lp_press", None)
-        a0 = cur.selectionStart() if cur.hasSelection() else cur.position()
-        if pos is not None:
-            lp = self._pos_under(pos)
-            if not cur.hasSelection() or cur.selectionStart() <= lp <= cur.selectionEnd():
-                a0 = lp
-        a, b = F.word_span_at(text, a0)
-        if b <= a:
-            self.app.toast("这里没有可挖空的文字")
-            return
-        c = QTextCursor(self.text.document())
-        c.setPosition(a)
-        c.setPosition(b, QTextCursor.KeepAnchor)
-        self.text.setTextCursor(c)
+        if not cur.hasSelection() and not self._multi_sel:
+            # 没有现成选区时，才补选落点所在的完整词语/成语。
+            pos = getattr(self, "_lp_press", None)
+            at = self._pos_under(pos) if pos is not None else cur.position()
+            a, b = F.word_span_at(self.text.document().toPlainText(), at)
+            if b <= a:
+                self.app.toast("这里没有可挖空的文字")
+                return
+            c = QTextCursor(self.text.document())
+            c.setPosition(a)
+            c.setPosition(b, QTextCursor.KeepAnchor)
+            self.text.setTextCursor(c)
         self._fmt_cloze()
 
     # ------------------------------------------------------------ 系统浮动条

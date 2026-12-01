@@ -260,6 +260,7 @@ jobs:
           mkdir -p "$STAGE/app/pages"
           cp -v main.py "$STAGE/"
           cp -v app/*.py "$STAGE/app/"
+          cp -v app/chinese_words.txt "$STAGE/app/"
           cp -v app/pages/*.py "$STAGE/app/pages/"
           # 设置页「版本」显示构建号，方便确认手机装的是哪一版
           echo "${{ github.run_number }}" > "$STAGE/app/build_number.txt"
