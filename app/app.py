@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
         nav_lay = QHBoxLayout(self.nav_bar)
         nav_lay.setContentsMargins(4, 0, 4, 0)
         nav_lay.setSpacing(4)
-        nav_lay.setAlignment(Qt.AlignCenter)
+        nav_lay.setAlignment(Qt.AlignBottom)
         nav_lay.setSizeConstraint(QLayout.SetNoConstraint)
         nav_outer.addWidget(self.nav_bar)
         self.nav_group = QButtonGroup(self)
