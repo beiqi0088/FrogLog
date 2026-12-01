@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
-"""pages/sched.py - 学习调度（Anki 卡组选项）：步骤 / 间隔 / 限额 / 保持率。"""
+"""pages/sched.py - 学习调度（移动端方案 A）：分区卡片 + 圆形步进器 + 分钟胶囊。"""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QLabel, QHBoxLayout, QWidget, QCheckBox,
-                               QComboBox, QGridLayout, QLineEdit, QSpinBox,
-                               QDoubleSpinBox)
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
+                               QVBoxLayout, QWidget)
 
 import widgets as W
 from pages.base import Page, label
+from pages.journey_widgets import ToggleSwitch
+
+WEEK = "一二三四五六日"
+EASY_LEVELS = ("正常", "减少", "最少")
 
 
 def _steps_text(steps) -> str:
@@ -29,6 +32,216 @@ def _parse_steps(text: str) -> list[int]:
     return out or [1, 10]
 
 
+class _Chip(QPushButton):
+    """长按可删除的胶囊（分钟步骤用）。"""
+
+    def __init__(self, text: str, on_long, parent=None):
+        super().__init__(text, parent)
+        self._on_long = on_long
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(58, 40)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(600)
+        self._timer.timeout.connect(self._fire)
+
+    def _fire(self):
+        if self._on_long is not None:
+            self._on_long()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._timer.start()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._timer.stop()
+        super().mouseReleaseEvent(e)
+
+
+class StepsEditor(QWidget):
+    """学习步骤：一排分钟胶囊 + 「＋」，长按胶囊删除。"""
+
+    def __init__(self, page: "SchedPage", values, color: str | None = None,
+                 parent=None):
+        super().__init__(parent)
+        self.page = page
+        self.values = [max(1, int(v)) for v in values] or [1, 10]
+        self.color = color or W.T["brand_soft"]
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(6)
+        self._render()
+
+    def _render(self):
+        while self._lay.count():
+            item = self._lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        for v in self.values:
+            b = _Chip(f"{v} 分", lambda vv=v: self._remove(vv))
+            b.setStyleSheet(
+                f"QPushButton{{background:{W.T['paper2']};border:none;border-radius:12px;"
+                f"font-size:14px;font-weight:700;color:{W.T['ink']};}}")
+            self._lay.addWidget(b)
+        add = QPushButton("＋")
+        add.setCursor(Qt.PointingHandCursor)
+        add.setFixedSize(46, 40)
+        add.setStyleSheet(
+            f"QPushButton{{background:{self.color};border:none;border-radius:12px;"
+            f"font-size:17px;font-weight:700;color:{W.T['deep']};}}")
+        add.clicked.connect(self._add)
+        self._lay.addWidget(add)
+        self._lay.addStretch(1)
+
+    def _add(self):
+        W.Sheet(self.page, "添加一步（分钟）", on_text=self._append,
+                placeholder="例如 30").show_sheet()
+
+    def _append(self, text: str):
+        try:
+            v = max(1, int(float(text)))
+        except ValueError:
+            self.page.app.toast("请输入分钟数")
+            return
+        if v in self.values:
+            self.page.app.toast(f"{v} 分钟已经在列表里了")
+            return
+        self.values.append(v)
+        self.values.sort()
+        self._render()
+
+    def _remove(self, v: int):
+        if len(self.values) <= 1:
+            self.page.app.toast("至少保留一步")
+            return
+        self.values = [x for x in self.values if x != v]
+        self._render()
+        self.page.app.toast(f"已删除 {v} 分钟")
+
+
+class StepperRow(QWidget):
+    """一行设置：标题 + − 值 +（圆形按钮，38px 触摸区）。"""
+
+    def __init__(self, page: "SchedPage", title: str, value: float, lo: int, hi: int,
+                 step: int = 1, unit: str = "", parent=None):
+        super().__init__(parent)
+        self.page = page
+        self.lo, self.hi, self.step, self.unit = lo, hi, step, unit
+        self.val = float(value)
+        self.setFixedHeight(56)
+
+        hl = QHBoxLayout(self)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0)
+        t = QLabel(title)
+        t.setStyleSheet(f"background:transparent;font-size:15px;color:{W.T['ink']};")
+        hl.addWidget(t, 1)
+
+        self.minus = QPushButton("−")
+        self.plus = QPushButton("＋")
+        self.value_lb = QPushButton("")
+        self.value_lb.setCursor(Qt.PointingHandCursor)
+        self.value_lb.setFixedSize(92, 40)
+        self.value_lb.clicked.connect(self._ask)
+        for b, delta in ((self.minus, -1), (self.plus, 1)):
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedSize(38, 38)
+            b.setStyleSheet(
+                f"QPushButton{{background:{W.T['paper2']};border:none;border-radius:19px;"
+                f"font-size:18px;font-weight:700;color:{W.T['ink2']};}}"
+                f"QPushButton:pressed{{background:{W.T['brand_soft']};}}")
+            b.clicked.connect(lambda _=False, d=delta: self._nudge(d))
+        self.value_lb.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;font-size:17px;"
+            f"font-weight:700;color:{W.T['ink']};}}")
+        hl.addWidget(self.minus, 0, Qt.AlignVCenter)
+        hl.addSpacing(6)
+        hl.addWidget(self.value_lb, 0, Qt.AlignVCenter)
+        hl.addSpacing(6)
+        hl.addWidget(self.plus, 0, Qt.AlignVCenter)
+        self._paint()
+
+    # ---- 值 ----
+    def value(self) -> int:
+        return int(round(self.val))
+
+    def _paint(self):
+        text = f"{int(round(self.val))}{self.unit}"
+        self.value_lb.setText(text)
+        size = 15 if len(text) > 4 else 17
+        self.value_lb.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;font-size:{size}px;"
+            f"font-weight:700;color:{W.T['ink']};}}")
+
+    def _set(self, v: float):
+        self.val = max(self.lo, min(self.hi, v))
+        self._paint()
+
+    def _nudge(self, direction: int):
+        self._set(self.val + direction * self.step)
+
+    def _ask(self):
+        W.Sheet(self.page, self._title(), on_text=self._from_text,
+                initial=str(int(round(self.val)))).show_sheet()
+
+    def _title(self) -> str:
+        # 标题存在行内第一个 QLabel 上
+        for w in self.findChildren(QLabel):
+            return w.text()
+        return "数值"
+
+    def _from_text(self, text: str):
+        try:
+            self._set(float(text))
+        except ValueError:
+            self.page.app.toast("请输入数字")
+
+
+class EasyDays(QWidget):
+    """轻松日：七个胶囊，点一下在 正常 / 减少 / 最少 之间切换。"""
+
+    def __init__(self, page: "SchedPage", values, parent=None):
+        super().__init__(parent)
+        self.page = page
+        self.values = list(values or [1.0] * 7)
+        while len(self.values) < 7:
+            self.values.append(1.0)
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(6)
+        self.buttons = []
+        for i in range(7):
+            b = QPushButton(WEEK[i])
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedSize(46, 40)
+            b.clicked.connect(lambda _=False, k=i: self._cycle(k))
+            self._lay.addWidget(b)
+            self.buttons.append(b)
+        self._paint()
+
+    @staticmethod
+    def _level(v: float) -> int:
+        return 0 if v >= 0.99 else (1 if v > 0.01 else 2)
+
+    def _cycle(self, i: int):
+        self.values[i] = [1.0, 0.5, 0.0][(self._level(self.values[i]) + 1) % 3]
+        self._paint()
+
+    def _paint(self):
+        styles = (
+            f"QPushButton{{background:{W.T['paper2']};border:none;border-radius:12px;"
+            f"font-size:13.5px;font-weight:700;color:{W.T['ink2']};}}",
+            f"QPushButton{{background:{W.T['brand_soft']};border:none;border-radius:12px;"
+            f"font-size:13.5px;font-weight:700;color:{W.T['deep']};}}",
+            f"QPushButton{{background:{W.T['line']};border:none;border-radius:12px;"
+            f"font-size:13.5px;font-weight:700;color:{W.T['ink3']};}}",
+        )
+        for i, b in enumerate(self.buttons):
+            b.setStyleSheet(styles[self._level(self.values[i])])
+
+
 class SchedPage(Page):
     def __init__(self, app, deck_id: str | None = None):
         self.deck_id = deck_id
@@ -39,120 +252,125 @@ class SchedPage(Page):
         s = self.store
         deck = s.deck(self.deck_id) if self.deck_id else None
         self.cfg = s.deck_config(self.deck_id)
-        title = "学习调度"
-        eyebrow = deck["name"] if deck else "全局默认"
-        self.appbar(title, eyebrow, back=self.app.go_back)
-        self.add(label("学习步骤与间隔；改了立刻生效（新评分按新设置算）", "sub"))
+        self.appbar("学习调度", deck["name"] if deck else "全局默认", back=self.app.go_back)
+        self.body.setSpacing(12)
 
+        self.add(label("改动立刻生效 · 新评分按新设置算", "sub"))
+
+        # ---------- 学习步骤 ----------
+        self.add(self._section("学习步骤", "分钟，按顺序排列；点 ＋ 添加，长按胶囊删除"))
         card = W.Card()
-        body = card.body
-
-        self.steps = self._line(body, "学习步骤（分钟，逗号分隔）",
-                                _steps_text(self.cfg["learn_steps"]))
-        self.relearn = self._line(body, "重学步骤（分钟）",
-                                  _steps_text(self.cfg["relearn_steps"]))
-        self.grad = self._spin(body, "毕业间隔（天）", self.cfg["graduating"], 1, 365)
-        self.easy = self._spin(body, "简单间隔（天）", self.cfg["easy"], 1, 365)
-        self.ret = self._spin(body, "目标保持率（%）",
-                              float(self.cfg["retention"]) * 100, 70, 99, double=True)
-        self.newday = self._spin(body, "每日新卡上限", self.cfg["new_per_day"], 0, 999)
-        self.revday = self._spin(body, "每日复习上限", self.cfg["review_per_day"], 0, 9999)
-        self.maxiv = self._spin(body, "最大间隔（天）", self.cfg["max_interval"], 1, 36500)
-
-        row = QWidget()
-        hl = QHBoxLayout(row)
-        hl.setContentsMargins(0, 4, 0, 2)
-        tip = QLabel("模糊随机性")
-        tip.setObjectName("sub")
-        hl.addWidget(tip, 1)
-        self.fuzz = QCheckBox()
-        self.fuzz.setChecked(bool(self.cfg.get("fuzz", True)))
-        hl.addWidget(self.fuzz)
-        body.addWidget(row)
-
-        # 轻松日：周一到周日各自的排卡强度（Anki 的 Easy Days）
-        t = QLabel("轻松日（这些天少排卡）")
-        t.setObjectName("sub")
-        body.addWidget(t)
-        grid = QWidget()
-        gl = QGridLayout(grid)
-        gl.setContentsMargins(0, 0, 0, 2)
-        gl.setHorizontalSpacing(4)
-        gl.setVerticalSpacing(3)
-        names = "一二三四五六日"
-        cur = list(self.cfg.get("easy_days") or [1.0] * 7)
-        while len(cur) < 7:
-            cur.append(1.0)
-        self.easy_boxes = []
-        for i in range(7):
-            lb = QLabel(names[i])
-            lb.setAlignment(Qt.AlignCenter)
-            lb.setStyleSheet(f"font-size:11.5px;color:{W.T['ink3']};")
-            cb = QComboBox()
-            cb.addItems(["正常", "减少", "最少"])
-            v = round(float(cur[i]), 2)
-            cb.setCurrentIndex(0 if v >= 0.99 else (1 if v > 0.01 else 2))
-            cb.setFixedWidth(48)
-            cb.setStyleSheet("QComboBox{font-size:12.5px;padding:4px 6px;}")
-            gl.addWidget(lb, 0, i)
-            gl.addWidget(cb, 1, i)
-            self.easy_boxes.append(cb)
-        body.addWidget(grid)
-
+        card.body.setContentsMargins(16, 12, 16, 14)
+        self.steps = StepsEditor(self, _parse_steps(_steps_text(self.cfg["learn_steps"])))
+        card.body.addWidget(self.steps)
         self.add(card)
 
-        save = W.PrimaryButton("保存")
-        save.clicked.connect(self._save)
-        self.add(save)
+        # ---------- 重学步骤 ----------
+        self.add(self._section("重学步骤", "答错后重新学习的间隔"))
+        card = W.Card()
+        card.body.setContentsMargins(16, 12, 16, 14)
+        self.relearn = StepsEditor(self,
+                                   _parse_steps(_steps_text(self.cfg["relearn_steps"])),
+                                   color=W.T["paper2"])
+        card.body.addWidget(self.relearn)
+        self.add(card)
+
+        # ---------- 间隔与保持率 ----------
+        self.add(self._section("间隔与保持率", "点数值可直接输入"))
+        card = W.Card()
+        card.body.setContentsMargins(16, 4, 16, 6)
+        card.body.setSpacing(0)
+        self.grad = StepperRow(self, "毕业间隔", self.cfg["graduating"], 1, 365, 1, " 天")
+        self.easy = StepperRow(self, "简单间隔", self.cfg["easy"], 1, 365, 1, " 天")
+        self.ret = StepperRow(self, "目标保持率",
+                              round(float(self.cfg["retention"]) * 100), 70, 99, 1, " %")
+        self.maxiv = StepperRow(self, "最大间隔", self.cfg["max_interval"], 1, 36500, 30, " 天")
+        for i, row in enumerate((self.grad, self.easy, self.ret, self.maxiv)):
+            if i:
+                line = QFrame()
+                line.setFixedHeight(1)
+                line.setStyleSheet(f"background:{W.T['line']};border:none;")
+                card.body.addWidget(line)
+            card.body.addWidget(row)
+        self.add(card)
+
+        # ---------- 每日上限 ----------
+        self.add(self._section("每日上限", "0 表示不限制"))
+        card = W.Card()
+        card.body.setContentsMargins(16, 4, 16, 6)
+        card.body.setSpacing(0)
+        self.newday = StepperRow(self, "每日新卡", self.cfg["new_per_day"], 0, 999, 5, " 张")
+        self.revday = StepperRow(self, "每日复习", self.cfg["review_per_day"], 0, 9999, 10, " 张")
+        card.body.addWidget(self.newday)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background:{W.T['line']};border:none;")
+        card.body.addWidget(line)
+        card.body.addWidget(self.revday)
+        self.add(card)
+
+        # ---------- 轻松日 ----------
+        self.add(self._section("轻松日", "点一下切换：正常 → 减少 → 最少"))
+        card = W.Card()
+        card.body.setContentsMargins(16, 14, 16, 14)
+        self.days = EasyDays(self, self.cfg.get("easy_days") or [1.0] * 7)
+        card.body.addWidget(self.days)
+        self.add(card)
+
+        # ---------- 模糊随机性 ----------
+        card = W.Card()
+        card.body.setContentsMargins(16, 10, 16, 10)
+        row = QWidget()
+        hl = QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        t = QLabel("模糊随机性")
+        t.setStyleSheet(f"background:transparent;font-size:15px;color:{W.T['ink']};")
+        hl.addWidget(t, 1)
+        self.fuzz = ToggleSwitch(bool(self.cfg.get("fuzz", True)))
+        hl.addWidget(self.fuzz, 0, Qt.AlignVCenter)
+        card.body.addWidget(row)
+        self.add(card)
+
+        self.body.addSpacing(84)      # 给固定底栏留出滚动余量
         self.stretch()
+        self._add_footer()
 
-    # ---------- 控件 ----------
-    def _line(self, body, title: str, value: str) -> QLineEdit:
+    # ---------- 小块 ----------
+    def _section(self, title: str, hint: str = "") -> QWidget:
+        box = QWidget()
+        v = QVBoxLayout(box)
+        v.setContentsMargins(2, 2, 2, 0)
+        v.setSpacing(1)
         t = QLabel(title)
-        t.setObjectName("sub")
-        body.addWidget(t)
-        e = QLineEdit(value)
-        e.setPlaceholderText("如 1, 10")
-        body.addWidget(e)
-        return e
-
-    def _spin(self, body, title: str, value, lo: int, hi: int, double=False):
-        row = QWidget()
-        hl = QHBoxLayout(row)
-        hl.setContentsMargins(0, 2, 0, 2)
-        t = QLabel(title)
-        t.setObjectName("sub")
-        hl.addWidget(t, 1)
-        w = QDoubleSpinBox() if double else QSpinBox()
-        w.setRange(lo, hi)
-        w.setValue(float(value) if double else int(value))
-        if double:
-            w.setDecimals(0)
-            w.setSuffix(" %")
-        w.setFixedWidth(110)
-        w.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        hl.addWidget(w)
-        body.addWidget(row)
-        return w
-
-    def _check(self, body, title: str, value: bool) -> QCheckBox:
-        row = QWidget()
-        hl = QHBoxLayout(row)
-        hl.setContentsMargins(0, 4, 0, 2)
-        t = QLabel(title)
-        t.setObjectName("sub")
-        hl.addWidget(t, 1)
-        box = QCheckBox()
-        box.setChecked(bool(value))
-        hl.addWidget(box)
-        body.addWidget(row)
+        t.setStyleSheet(
+            f"background:transparent;font-family:'KaiTi';font-size:14px;"
+            f"font-weight:700;color:{W.T['ink']};")
+        v.addWidget(t)
+        if hint:
+            h = QLabel(hint)
+            h.setStyleSheet(f"background:transparent;font-size:11px;color:{W.T['ink3']};")
+            v.addWidget(h)
         return box
+
+    def _add_footer(self):
+        """底部固定「保存」条：不跟内容滚动，随时可点。"""
+        foot = QFrame()
+        foot.setObjectName("schedFoot")
+        foot.setStyleSheet(
+            f"QFrame#schedFoot{{background:{W.T['page']};border:none;}}")
+        lay = QHBoxLayout(foot)
+        lay.setContentsMargins(16, 8, 16, 12)
+        btn = W.PrimaryButton("保存")
+        btn.setFixedHeight(52)
+        btn.clicked.connect(self._save)
+        lay.addWidget(btn)
+        self.outer.addWidget(foot)
 
     # ---------- 保存 ----------
     def _save(self):
         cfg = {
-            "learn_steps": _parse_steps(self.steps.text()),
-            "relearn_steps": _parse_steps(self.relearn.text()),
+            "learn_steps": self.steps.values,
+            "relearn_steps": self.relearn.values,
             "graduating": float(self.grad.value()),
             "easy": float(self.easy.value()),
             "retention": round(self.ret.value() / 100.0, 2),
@@ -160,9 +378,7 @@ class SchedPage(Page):
             "review_per_day": int(self.revday.value()),
             "max_interval": float(self.maxiv.value()),
             "fuzz": bool(self.fuzz.isChecked()),
-            "easy_days": [1.0 if b.currentIndex() == 0 else
-                          (0.5 if b.currentIndex() == 1 else 0.0)
-                          for b in self.easy_boxes],
+            "easy_days": [round(float(v), 2) for v in self.days.values],
         }
         if self.deck_id:
             self.store.set_deck_config(self.deck_id, **cfg)
