@@ -309,7 +309,7 @@ class MainWindow(QMainWindow):
         self.nav.setMinimumWidth(0)
         self.nav.setObjectName("navFrame")
         nav_outer = QHBoxLayout(self.nav)
-        nav_outer.setContentsMargins(10, 0, 10, 0)
+        nav_outer.setContentsMargins(0, 0, 0, 0)
         nav_outer.setSpacing(0)
         nav_outer.setSizeConstraint(QLayout.SetNoConstraint)
         self.nav_bar = W.NavDock()
@@ -522,7 +522,7 @@ class MainWindow(QMainWindow):
             self.nav.setFixedHeight(72 + pad)
             outer = self.nav.layout()
             if outer is not None:
-                outer.setContentsMargins(10, 0, 10, pad)
+                outer.setContentsMargins(0, 0, 0, pad)
         # 顶部不再留任何空白：安卓窗口内容本来就从状态栏下方开始，
         # 再叠一次 safeArea 就会多出一条空带。页面顶栏贴住内容区顶部即可。
         if hasattr(self, "root_layout"):

@@ -1284,7 +1284,7 @@ class NavDock(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(T["deep"]))
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 22, 22)
+        p.drawRect(self.rect())
 
 
 class NavButton(QPushButton):
