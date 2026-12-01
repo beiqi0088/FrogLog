@@ -1710,7 +1710,7 @@ class RateBar(QFrame):
 
         row = QHBoxLayout(self)
         row.setContentsMargins(4, 0, 4, 0)    # 左右各留 4px 视觉内缩
-        row.setSpacing(6)                     # 块间 6px 透明间隙
+        row.setSpacing(2)                     # 块间间隙与左右外边距一致（各段再内缩 2px）
         self.buttons = []
         for idx, name, color, _pale, _edge, _fg in rates:
             seg = RateSegment(idx, name, color)
