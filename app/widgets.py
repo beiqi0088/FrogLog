@@ -1628,17 +1628,23 @@ class RatingButton(ClickFrame):
 
 
 class RateSegment(ClickFrame):
-    """评分条里的一段：浅 pastel 底 + 同色系文字；选中变实色白字，无边框无阴影。"""
+    """评分条里的一段：浅 pastel 底 + 同色系文字；选中变实色白字，无边框无阴影。
+
+    四块铺满整条卡片：块间无间隙，最外侧两块的下角跟随卡片圆角。
+    """
 
     rated = Signal(int)
 
-    HEIGHT = 48
-    RADIUS = 13
+    MIN_H = 56
+    CARD_RADIUS = 22
 
-    def __init__(self, idx: int, name: str, color: str, pale: str, parent=None):
+    def __init__(self, idx: int, name: str, color: str, pale: str,
+                 edge: str | None = None, parent=None):
         super().__init__(parent)
         self.idx = idx
-        self.setFixedHeight(self.HEIGHT)
+        self._edge = edge          # "left" / "right"：铺满时贴卡片外角
+        self.setMinimumHeight(self.MIN_H)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setCursor(Qt.PointingHandCursor)
         self._name = name
         self._color = QColor(color)
@@ -1647,14 +1653,16 @@ class RateSegment(ClickFrame):
         self._hover = False
 
         v = QVBoxLayout(self)
-        v.setContentsMargins(4, 5, 4, 5)
+        v.setContentsMargins(4, 6, 4, 8)
         v.setSpacing(0)
+        v.addStretch(1)
         self._t = QLabel(name)
         self._t.setAlignment(Qt.AlignCenter)
         v.addWidget(self._t)
         self._h = QLabel("")
         self._h.setAlignment(Qt.AlignCenter)
         v.addWidget(self._h)
+        v.addStretch(1)
         self._restyle()
         self.clicked.connect(lambda: self.rated.emit(self.idx))
 
@@ -1697,8 +1705,24 @@ class RateSegment(ClickFrame):
             fill = fill.darker(103)
         p.setPen(Qt.NoPen)
         p.setBrush(fill)
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()),
-                          self.RADIUS, self.RADIUS)
+        r = QRectF(0, 0, self.width(), self.height())
+        rad = float(self.CARD_RADIUS)
+        if not self._edge or rad <= 0:
+            p.drawRect(r)
+            return
+        path = QPainterPath()
+        path.moveTo(r.left(), r.top())
+        path.lineTo(r.right(), r.top())
+        if self._edge == "left":
+            path.lineTo(r.right(), r.bottom())
+            path.lineTo(r.left() + rad, r.bottom())
+            path.arcTo(QRectF(r.left(), r.bottom() - 2 * rad, 2 * rad, 2 * rad), 270, -90)
+        else:
+            path.lineTo(r.right(), r.bottom() - rad)
+            path.arcTo(QRectF(r.right() - 2 * rad, r.bottom() - 2 * rad, 2 * rad, 2 * rad), 0, -90)
+            path.lineTo(r.left(), r.bottom())
+        path.closeSubpath()
+        p.drawPath(path)
 
 
 class RateBar(QFrame):
@@ -1716,7 +1740,8 @@ class RateBar(QFrame):
         self.setObjectName("rateBar")
         self._bg: str | None = None
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 6, 12, 8)
+        # 四档铺满卡片：左右/底部不再留白，只保留统计行上方的 6px
+        outer.setContentsMargins(0, 6, 0, 0)
         outer.setSpacing(self.HEAD_GAP)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -1730,14 +1755,16 @@ class RateBar(QFrame):
         self._seg_host = QWidget()
         row = QHBoxLayout(self._seg_host)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(5)
+        row.setSpacing(0)
         self.buttons = []
+        n = len(rates)
         for idx, name, color, pale, _edge, _fg in rates:
-            seg = RateSegment(idx, name, color, pale)
+            edge = "left" if idx == 0 else ("right" if idx == n - 1 else None)
+            seg = RateSegment(idx, name, color, pale, edge)
             seg.rated.connect(self.rated)
             row.addWidget(seg, 1)
             self.buttons.append(seg)
-        outer.addWidget(self._seg_host)
+        outer.addWidget(self._seg_host, 1)
 
     # ---- 统计行 ----
     def set_stats(self, widget):
@@ -1780,7 +1807,8 @@ class RateBar(QFrame):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(self._bg or T["panel"]))
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 22, 22)
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()),
+                          RateSegment.CARD_RADIUS, RateSegment.CARD_RADIUS)
 
 
 class SelectBox(QWidget):
