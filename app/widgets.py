@@ -13,7 +13,7 @@ from PySide6.QtGui import (QGuiApplication, QColor, QPainter, QPen, QBrush, QFon
                            QPainterPath, QLinearGradient, QFontMetrics, QPixmap, QPolygonF,
                            QScrollEvent)
 from PySide6.QtWidgets import (QFrame, QLabel, QWidget, QVBoxLayout, QHBoxLayout,
-                               QPushButton, QSizePolicy, QGraphicsDropShadowEffect,
+                               QPushButton, QSizePolicy, QGraphicsDropShadowEffect, QLineEdit,
                                QProgressBar, QScrollArea, QScrollBar, QScroller,
                                QScrollerProperties)
 
@@ -1274,6 +1274,154 @@ class StackBar(QWidget):
             p.setPen(Qt.NoPen)
             p.drawRect(QRectF(x, 0, max(1.0, seg - 1), h))
             x += seg
+
+
+class Sheet(QWidget):
+    """页面内底部弹层（非模态）：半透明遮罩 + 圆角面板。
+
+    rows 模式：[(文字, 回调), ...]；on_text 模式：一个输入框 + 确定。
+    点遮罩 / 取消 / Esc 关闭，不进模态对话框。
+    """
+
+    def __init__(self, host, title: str, rows=None, on_text=None,
+                 placeholder: str = "名称", parent_hint: str = "", initial: str = ""):
+        super().__init__(host.window() if host is not None else None)
+        self._host = host.window() if host is not None else self
+        self._rows = list(rows or [])
+        self._on_text = on_text
+        self._edit = None
+        self.setObjectName("sheetLayer")
+        self.setAttribute(Qt.WA_StyledBackground, False)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+        panel_w = min(420, max(280, self._host.width() - 24))
+        v = QVBoxLayout(self)
+        v.setContentsMargins((self._host.width() - panel_w) // 2, 0,
+                             (self._host.width() - panel_w) // 2, 0)
+        v.addStretch(1)
+
+        self.panel = QFrame()
+        self.panel.setObjectName("sheetPanel")
+        self.panel.setStyleSheet(
+            f"QFrame#sheetPanel{{background:{T['paper']};border:none;"
+            f"border-top-left-radius:22px;border-top-right-radius:22px;"
+            f"border-bottom-left-radius:0;border-bottom-right-radius:0;}}")
+        pl = QVBoxLayout(self.panel)
+        pl.setContentsMargins(18, 14, 18, 16)
+        pl.setSpacing(6)
+
+        lab = QLabel(title)
+        lab.setStyleSheet(
+            f"background:transparent;font-family:'KaiTi';font-size:17px;"
+            f"font-weight:700;color:{T['ink']};")
+        pl.addWidget(lab)
+        if parent_hint:
+            sub = QLabel(parent_hint)
+            sub.setStyleSheet(f"background:transparent;font-size:11px;color:{T['ink3']};")
+            pl.addWidget(sub)
+        pl.addSpacing(4)
+
+        if self._on_text is not None:
+            self._edit = QLineEdit()
+            self._edit.setPlaceholderText(placeholder)
+            if initial:
+                self._edit.setText(initial)
+                self._edit.selectAll()
+            self._edit.setFixedHeight(42)
+            self._edit.setStyleSheet(
+                f"QLineEdit{{background:{T['panel']};border:none;border-radius:12px;"
+                f"padding:0 12px;font-size:15px;color:{T['ink']};}}")
+            self._edit.returnPressed.connect(self._submit_text)
+            pl.addWidget(self._edit)
+            ok = QPushButton("确定")
+            ok.setCursor(Qt.PointingHandCursor)
+            ok.setFixedHeight(44)
+            ok.setStyleSheet(
+                f"QPushButton{{background:{T['brand']};color:#FFFDF8;border:none;"
+                f"border-radius:13px;font-size:15px;font-weight:700;}}")
+            ok.clicked.connect(self._submit_text)
+            pl.addWidget(ok)
+        else:
+            for text, fn in self._rows:
+                b = QPushButton(text)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setFixedHeight(46)
+                b.setStyleSheet(
+                    f"QPushButton{{background:transparent;border:none;text-align:left;"
+                    f"padding:0 10px;border-radius:11px;font-size:15px;color:{T['ink']};}}"
+                    f"QPushButton:hover{{background:{T['paper2']};}}")
+                b.clicked.connect(lambda _=False, f=fn: self._run(f))
+                pl.addWidget(b)
+
+        cancel = QPushButton("取消")
+        cancel.setCursor(Qt.PointingHandCursor)
+        cancel.setFixedHeight(44)
+        cancel.setStyleSheet(
+            f"QPushButton{{background:transparent;border:none;color:{T['ink3']};"
+            f"font-size:14px;}}")
+        cancel.clicked.connect(self.close)
+        pl.addWidget(cancel)
+
+        v.addWidget(self.panel)
+        self.setGeometry(self._host.rect())
+        self._host.installEventFilter(self)
+
+    # ---------- 交互 ----------
+    def _run(self, fn):
+        self.close()
+        if fn is not None:
+            QTimer.singleShot(0, fn)
+
+    def _submit_text(self):
+        if self._edit is None:
+            return
+        text = self._edit.text().strip()
+        if not text:
+            return
+        fn = self._on_text
+        self.close()
+        if fn is not None:
+            QTimer.singleShot(0, lambda: fn(text))
+
+    def show_sheet(self):
+        self.setGeometry(self._host.rect())
+        self.show()
+        self.raise_()
+        self.setFocus(Qt.OtherFocusReason)
+        if self._edit is not None:
+            QTimer.singleShot(30, self._edit.setFocus)
+
+    def eventFilter(self, obj, ev):
+        if obj is self._host and ev.type() == QEvent.Resize:
+            self.setGeometry(self._host.rect())
+        return super().eventFilter(obj, ev)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.close()
+            return
+        super().keyPressEvent(e)
+
+    def mousePressEvent(self, e):
+        # 点面板外的遮罩就关（面板自己会吃掉点击）
+        if not self.panel.geometry().contains(e.position().toPoint()):
+            self.close()
+            return
+        super().mousePressEvent(e)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 78))
+        p.drawRect(self.rect())
+
+    def closeEvent(self, e):
+        try:
+            self._host.removeEventFilter(self)
+        except Exception:
+            pass
+        super().closeEvent(e)
 
 
 class NavDock(QFrame):

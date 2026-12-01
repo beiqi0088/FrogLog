@@ -861,12 +861,12 @@ class LibraryPage(Page):
         self.build()
 
     def _add_domain(self):
-        name, ok = QInputDialog.getText(self, "新建知识域", "名称")
-        if ok and name.strip():
-            d = self.store.add_domain(name.strip())
+        def make(name):
+            d = self.store.add_domain(name)
             self.domain = d["id"]
             self.round_id = None
             self.build()
+        self._sheet("新建知识域", on_text=make)
 
     def _manage_domains(self):
         dlg = DomainDialog(self.store, self)
@@ -1021,21 +1021,20 @@ class LibraryPage(Page):
                                 kind, obj, labels, targets)
         if not labels:
             return
-        dlg = MoveDialog(labels, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
-        label = dlg.selected()
-        if not label or label not in labels:
-            return
-        domain, parent = targets[labels.index(label)]
-        if kind == "round":
-            if not s.move_round(obj["id"], domain, parent):
-                self.app.toast("不能移动到它自己的子圆桌里")
-                return
-        else:
-            s.move_deck(obj["id"], domain, parent)
-        self.app.toast(f"已移动到「{label}」")
-        self.build()
+
+        def go(i: int):
+            domain, parent = targets[i]
+            label = labels[i]
+            if kind == "round":
+                if not s.move_round(obj["id"], domain, parent):
+                    self.app.toast("不能移动到它自己的子圆桌里")
+                    return
+            else:
+                s.move_deck(obj["id"], domain, parent)
+            self.app.toast(f"已移动到「{label}」")
+            self.build()
+
+        self._sheet("移动到", [(lab, (lambda i=i: go(i))) for i, lab in enumerate(labels)])
 
     # ---------------- 拖动排序 ----------------
     def _wire_drag(self, row, kind: str, oid: str):
@@ -1099,110 +1098,114 @@ class LibraryPage(Page):
         self.store.set_order(kind, self.domain, self.round_id, rest)
         self.build()
 
-    # ---------------- 新建 ----------------
+    # ---------------- 新建 / 行操作：全部走页面内弹层 ----------------
+    def _sheet(self, title, rows=None, on_text=None, placeholder="名称", initial=""):
+        W.Sheet(self, title, rows=rows, on_text=on_text,
+                placeholder=placeholder, initial=initial).show_sheet()
+
+    def _confirm(self, title: str, on_ok):
+        """删除确认也用弹层：一个「确认」入口 + 取消，不再用 QMessageBox。"""
+        self._sheet(title, rows=[("确认", on_ok)])
+
+    def _add_menu(self, anchor=None, with_manage: bool = False):
+        rows = [("新建圆桌", self._new_round), ("新建卡包", self._new_deck)]
+        if self.round_id is None:
+            rows.append(("新建知识域", self._add_domain))
+            if with_manage:
+                rows.append(("管理知识域", self._manage_domains))
+        self._sheet("新建", rows)
+
     def _build_add_menu(self, with_manage: bool = False) -> QMenu:
-        """新建菜单：圆桌 / 卡包 / 知识域；最上层还会带「管理知识域」。"""
+        """兼容旧调用：仍然返回菜单对象（内部已改用弹层）。"""
         m = QMenu(self)
         m.addAction("新建圆桌", self._new_round)
         m.addAction("新建卡包", self._new_deck)
-        if self.round_id is None:
-            m.addSeparator()
-            m.addAction("新建知识域", self._add_domain)
-            if with_manage:
-                m.addAction("管理知识域", self._manage_domains)
         return m
 
-    def _add_menu(self, anchor: QWidget, with_manage: bool = False):
-        m = self._build_add_menu(with_manage)
-        m.exec(anchor.mapToGlobal(QPoint(0, anchor.height() + 4)))
-
     def _new_round(self):
-        name, ok = QInputDialog.getText(self, "新建圆桌", "名称")
-        if ok and name.strip():
-            self.store.add_round(name.strip(), self.domain, self.round_id)
+        def make(name):
+            self.store.add_round(name, self.domain, self.round_id)
             self.build()
+        self._sheet("新建圆桌", on_text=make)
 
     def _new_deck(self):
-        name, ok = QInputDialog.getText(self, "新建卡包", "名称")
-        if ok and name.strip():
-            self.store.add_deck(name.strip(), self.domain, self.round_id)
+        def make(name):
+            self.store.add_deck(name, self.domain, self.round_id)
             self.build()
+        self._sheet("新建卡包", on_text=make)
 
     # ---------------- 行菜单 ----------------
-    def _round_menu(self, anchor: QWidget, r: dict):
-        m = QMenu(self)
-        m.addAction("打开", lambda: self.app.show_page(
-            "library", domain=self.domain, round_id=r["id"]))
-        m.addAction("新建子圆桌", lambda: self._new_sub_round(r["id"]))
-        m.addAction("新建卡包", lambda: self._new_sub_deck(r["id"]))
-        m.addSeparator()
-        m.addAction("移动到…", lambda: self._move_node("round", r))
-        m.addAction("重命名", lambda: self._rename_round(r))
-        m.addAction("删除", lambda: self._delete_round(r))
-        m.exec(anchor.mapToGlobal(QPoint(0, anchor.height())))
+    def _round_menu(self, anchor, r: dict):
+        self._sheet(r.get("name") or "圆桌", [
+            ("打开", lambda: self.app.show_page(
+                "library", domain=self.domain, round_id=r["id"])),
+            ("新建子圆桌", lambda: self._new_sub_round(r["id"])),
+            ("新建卡包", lambda: self._new_sub_deck(r["id"])),
+            ("移动到…", lambda: self._move_node("round", r)),
+            ("重命名", lambda: self._rename_round(r)),
+            ("删除", lambda: self._delete_round(r)),
+        ])
 
-    def _deck_menu(self, anchor: QWidget, d: dict):
-        m = QMenu(self)
-        m.addAction("打开", lambda: self.app.show_page("deck", deck_id=d["id"]))
-        m.addAction("卡组选项", lambda: self.app.show_page(
-            "sched", deck_id=d["id"]))
-        m.addAction("移动到…", lambda: self._move_node("deck", d))
-        m.addAction("重命名", lambda: self._rename_deck(d))
-        m.addSeparator()
-        m.addAction("完成", lambda: self._archive_deck(d))
-        m.addAction("删除", lambda: self._delete_deck(d))
-        m.exec(anchor.mapToGlobal(QPoint(0, anchor.height())))
+    def _deck_menu(self, anchor, d: dict):
+        self._sheet(d.get("name") or "卡包", [
+            ("打开", lambda: self.app.show_page("deck", deck_id=d["id"])),
+            ("卡组选项", lambda: self.app.show_page("sched", deck_id=d["id"])),
+            ("移动到…", lambda: self._move_node("deck", d)),
+            ("重命名", lambda: self._rename_deck(d)),
+            ("完成", lambda: self._archive_deck(d)),
+            ("删除", lambda: self._delete_deck(d)),
+        ])
 
     def _archive_deck(self, d: dict):
         n = len(self.store.cards_of(d["id"]))
-        if QMessageBox.question(
-                self, "完成",
-                f"把「{d['name']}」标记为完成？\n{n} 张卡片不再参与学习与复习，进度保留。") != QMessageBox.Yes:
-            return
-        self.store.archive_deck(d["id"], True)
-        self.app.toast(f"「{d['name']}」已完成")
-        self.build()
+
+        def go():
+            self.store.archive_deck(d["id"], True)
+            self.app.toast(f"「{d['name']}」已完成")
+            self.build()
+
+        self._sheet(f"完成「{d['name']}」？", rows=[(f"确认完成（{n} 张卡片停止复习）", go)])
 
     def _new_sub_round(self, rid: str):
-        name, ok = QInputDialog.getText(self, "新建子圆桌", "名称")
-        if ok and name.strip():
-            self.store.add_round(name.strip(), self.domain, rid)
+        def make(name):
+            self.store.add_round(name, self.domain, rid)
             self.build()
+        self._sheet("新建子圆桌", on_text=make)
 
     def _new_sub_deck(self, rid: str):
-        name, ok = QInputDialog.getText(self, "新建卡包", "名称")
-        if ok and name.strip():
-            self.store.add_deck(name.strip(), self.domain, rid)
+        def make(name):
+            self.store.add_deck(name, self.domain, rid)
             self.build()
+        self._sheet("新建卡包", on_text=make)
 
     def _rename_round(self, r: dict):
-        name, ok = QInputDialog.getText(self, "重命名圆桌", "名称", text=r["name"])
-        if ok and name.strip():
+        def done(name):
             self.store.rename_round(r["id"], name)
             self.build()
+        self._sheet("重命名圆桌", on_text=done, initial=r.get("name") or "")
 
     def _rename_deck(self, d: dict):
-        name, ok = QInputDialog.getText(self, "重命名卡包", "名称", text=d["name"])
-        if ok and name.strip():
+        def done(name):
             self.store.rename_deck(d["id"], name)
             self.build()
+        self._sheet("重命名卡包", on_text=done, initial=d.get("name") or "")
 
     def _delete_round(self, r: dict):
-        ok = QMessageBox.question(
-            self, "删除圆桌",
-            f"删除「{r['name']}」？\n里面的子圆桌与卡包会移到上一层，不会丢。")
-        if ok == QMessageBox.Yes:
+        def go():
             self.store.delete_round(r["id"])
             self.build()
+        self._sheet(f"删除「{r['name']}」？", rows=[
+            ("确认删除（子圆桌与卡包移到上一层）", go)])
 
     def _delete_deck(self, d: dict):
         n = len(self.store.cards_of(d["id"]))
-        ok = QMessageBox.question(
-            self, "删除卡包",
-            f"删除「{d['name']}」及其 {n} 张卡片？\n会放进回收站（记忆 → 回收站），可以恢复。")
-        if ok == QMessageBox.Yes:
+
+        def go():
             self.store.delete_deck(d["id"])
             self.build()
+
+        self._sheet(f"删除「{d['name']}」？", rows=[
+            (f"确认删除（{n} 张卡片进回收站，可恢复）", go)])
 
 
 class PracticeMark(QWidget):
