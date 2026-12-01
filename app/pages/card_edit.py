@@ -339,8 +339,8 @@ class CardEditPage(Page):
             self._ime_timer.timeout.connect(self._place_bottom_bar)
         self.add(self.edit_area)
         if hasattr(self, "body"):
-            # 顶栏与编辑卡之间不留空白（去掉原先那条被红框圈出的间距）。
-            self.body.setContentsMargins(0, 0, 0, 0)
+            # 顶栏与内容之间留一点呼吸：编辑/预览两态共用同一个上边距，起始高度一致
+            self.body.setContentsMargins(0, 10, 0, 0)
             self.body.setSpacing(0)
 
         # 划词的底色画在正文之上（透明、不吃鼠标）
