@@ -1362,12 +1362,21 @@ class NavButton(QPushButton):
             p.drawLine(_p(0.36, 0.14), _p(0.36, 0.74))
             p.drawLine(_p(0.64, 0.26), _p(0.64, 0.86))
         elif key == "insights":
-            # 柱状图：三根柱按画布居中排布
+            # 统计：三根圆角实心柱（低→高），底部一条细基线
+            col = p.pen().color()
             w, h = r.width(), r.height()
-            base = r.top() + h * 0.80
-            for fx, fh in ((0.33, 0.30), (0.50, 0.52), (0.67, 0.72)):
-                x = r.left() + w * fx
-                p.drawLine(QPointF(x, base), QPointF(x, base - h * fh))
+            base = r.top() + h * 0.82
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            bw = w * 0.17
+            for fx, fh in ((0.26, 0.34), (0.50, 0.56), (0.74, 0.80)):
+                bh = h * fh
+                p.drawRoundedRect(
+                    QRectF(r.left() + w * fx - bw / 2, base - bh, bw, bh),
+                    bw * 0.45, bw * 0.45)
+            p.setPen(QPen(col, 1.2))
+            p.drawLine(QPointF(r.left() + w * 0.14, base + h * 0.06),
+                       QPointF(r.left() + w * 0.86, base + h * 0.06))
 
 class Bar(QProgressBar):
     """细进度条（QProgressBar 样式化，自动跟随宽度）。"""
