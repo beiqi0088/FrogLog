@@ -387,13 +387,14 @@ class StatsCard(QWidget):
     """
 
     HEIGHT = 44
-    SIDE = 20
+    PAD = 12          # 左右内边距：贴着文字，不留大片空白
 
     def __init__(self, child, parent=None):
         super().__init__(parent)
         self.setFixedHeight(self.HEIGHT)
         self.setCursor(Qt.OpenHandCursor)
         self._bg: str | None = None
+        self._chip = child
         self.on_drop = None
         self._pressed = False
         self._dragging = False
@@ -401,10 +402,17 @@ class StatsCard(QWidget):
         self._press_pos = None
         self._moved = 0
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(self.SIDE, 0, self.SIDE, 0)
+        lay.setContentsMargins(self.PAD, 0, self.PAD, 0)
         lay.addStretch(1)
         lay.addWidget(child, 0, Qt.AlignVCenter)
         lay.addStretch(1)
+        self.fit()
+
+    def fit(self):
+        """宽度收窄到内容本身：文字宽 + 左右各 PAD，没有多余留白。"""
+        w = self._chip.sizeHint().width() + self.PAD * 2
+        if w != self.width():
+            self.setFixedWidth(w)
 
     def set_bg(self, color: str | None):
         self._bg = color
@@ -450,7 +458,7 @@ class StatsCard(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(self._bg or W.T["panel"]))
-        r = QRectF(self.SIDE, 0, self.width() - self.SIDE * 2, self.height())
+        r = QRectF(0, 0, self.width(), self.height())
         p.drawRoundedRect(r, self.HEIGHT / 2, self.HEIGHT / 2)
 
 
@@ -661,21 +669,18 @@ class ReviewPage(QWidget):
     def _place_stats(self):
         """把统计胶囊卡放到评分条正上方（或恢复上次拖动的位置）。
 
-        拖动范围和 home 键完全一致：均在 scroll.viewport 内 clamp 6px。
-        宽度跟随评分条（比评分条略窄 20px），始终浮在最上层。
+        宽度只包住文字；拖动范围和 home 键完全一致：均在 scroll.viewport 内 clamp 6px。
         """
         card = getattr(self, "_stat_card", None)
         if card is None:
             return
         vp = self.scroll.viewport()
-        # 宽度：比评分条略窄，左右各 10px 内缩（对齐评分条的视觉内缩）
-        bw = self.bottom.width() - 20
-        if bw > card.HEIGHT * 2:
-            card.setFixedWidth(bw)
+        card.fit()
         if getattr(self, "_stats_norm", None) is None:
-            # 默认：贴在评分条正上方 10px
-            pos_bottom = self.bottom.mapTo(vp, QPoint(0, 0))
-            x = pos_bottom.x() + 10
+            # 默认：评分条正上方居中（bottom 不在 viewport 层级里，走全局坐标换算）
+            gb = self.bottom.mapToGlobal(QPoint(0, 0))
+            pos_bottom = vp.mapFromGlobal(gb)
+            x = pos_bottom.x() + (self.bottom.width() - card.width()) // 2
             y = pos_bottom.y() - card.height() - 10
         else:
             nx, ny = self._stats_norm
@@ -1341,6 +1346,8 @@ class ReviewPage(QWidget):
                 f"<span style='font-size:11px;color:{c_name};'>{name}</span>"
                 f"<span style='font-size:12.5px;font-weight:700;color:{c_num};'>"
                 f"&nbsp;{counts[key]}</span>")
+        # 数字位数会变（1 → 2），胶囊跟着重新收紧
+        self._stat_card.fit()
 
         previews = FS.preview(card, now_ms(),
                               cfg=self.store.sched_cfg(card.get("deck_id"),
@@ -1360,6 +1367,8 @@ class ReviewPage(QWidget):
         # 统计胶囊卡只在评分可见时显示（qa 翻面后 / multi 提交后）
         if hasattr(self, "_stat_card"):
             self._stat_card.setVisible(can_rate)
+            if can_rate:
+                self._place_stats()
         self._equalize_bottom()
 
     # ------------------------------------------------------------ 交互

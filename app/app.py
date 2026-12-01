@@ -609,7 +609,14 @@ class MainWindow(QMainWindow):
 
     def show_page(self, key: str, **kw):
         self._exit_press_at = 0.0   # 任何主动切页都取消“第二次返回退出”的待命状态
-        prev = getattr(self, "_cur_spec", None)
+        # 连点底栏同一个 tab 时不再重建页面：重建会让整页闪一下、连点就越点越卡。
+        prev_spec = getattr(self, "_cur_spec", None)
+        if (prev_spec is not None and key in self.nav_buttons
+                and prev_spec[0] == key and prev_spec[1] == dict(kw)):
+            self.nav_buttons[key].setChecked(True)
+            self.nav.setVisible(key not in NO_NAV)
+            return
+        prev = prev_spec
         # 卡片编辑页会把全局 token 换成卡片模板配色；离开时恢复主题 token。
         W.set_tokens(theme.theme_tokens(self.theme_id))
         # 计时只认学习页：离开就自动暂停，进来就接着跑（开关只负责武装任务）
