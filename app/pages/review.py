@@ -765,10 +765,20 @@ class ReviewPage(QWidget):
                 w.set_bg(fill)
 
     def _toggle_practice(self, card: dict):
+        """加入/移出练习：只改标记与右上角闪电，不重建整页（原来做了整页 render）。"""
         on = not card.get("practice")
         self.store.set_practice([card["id"]], on)
+        card["practice"] = on
+        ses = self.app.session
+        if ses:
+            for c in ses.get("queue") or []:
+                if c.get("id") == card["id"]:
+                    c["practice"] = on
+        wm = getattr(self, "practice_wm", None)
+        if wm is not None:
+            wm.set_on(on)
+            self._place_practice_wm()
         self.app.toast("已加入练习" if on else "已移出练习")
-        QTimer.singleShot(0, self.render)
 
     def _on_mask(self, key: str):
         """点一下挖空：只改这一处文字颜色，不重建页面。

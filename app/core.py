@@ -1142,7 +1142,7 @@ class Store:
             if c["id"] in ids:
                 c["practice"] = bool(on)
                 n += 1
-        self.save()
+        self.save_deferred()      # 点一下就全库写盘会卡；交给 700ms 的 flush
         return n
 
     # ------------------------------------------------------------ 回收站
