@@ -685,7 +685,7 @@ class ReviewPage(QWidget):
             gb = self.bottom.mapToGlobal(QPoint(0, 0))
             pos_bottom = vp.mapFromGlobal(gb)
             x = pos_bottom.x() + (self.bottom.width() - card.width()) // 2
-            y = pos_bottom.y() - card.height() - 10
+            y = pos_bottom.y() - card.height() - 2   # 与评分条保持一小段呼吸
         else:
             nx, ny = self._stats_norm
             x = int(nx * vp.width())
