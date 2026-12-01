@@ -536,6 +536,10 @@ class Store:
 
     def quest_left_ms(self) -> int:
         q = self.quest
+        # 已完成的任务剩余时间恒为 0：结算时 acc_ms 会清零，若照公式算会回到满时长，
+        # 界面上就会「倒计时走完又从头开始」——这里直接按状态兜底。
+        if q.get("status") == "done" or int(q.get("finished_at") or 0):
+            return 0
         return max(0, int(q.get("target_ms") or 15 * 60_000) - self.quest_elapsed())
 
     def quest_running(self) -> bool:
