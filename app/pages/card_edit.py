@@ -204,26 +204,30 @@ class _SelOverlay(QWidget):
 
     def paintEvent(self, e):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, False)
-        # 1) 挖空：2px 橘红下划线
-        clozes = self._page._cloze_rects()
-        if clozes:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(self.CLOZE_LINE))
-            for x, y, w, h in clozes:
-                p.drawRect(QRectF(x, y + h - 2.0, w, 2.0))
-        # 2) 划选：只画天蓝细边框，不铺浅底色。
-        # 已经收进框里的范围 + 正在拖选的范围都画，手指划到哪就框到哪。
-        rects = self._page._multi_rects()
-        if self._page.multi_mode:
-            rects = rects + self._page._selection_rects()
-        if not rects:
-            return
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.setPen(QPen(QColor(self.SELECT_BLUE), 1.0))
-        p.setBrush(Qt.NoBrush)
-        for x, y, w, h in rects:
-            p.drawRect(QRectF(x - 0.5, y + 0.5, w + 1.0, max(1.0, h - 1.0)))
+        try:
+            p.setRenderHint(QPainter.Antialiasing, False)
+            # 1) 挖空：2px 橘红下划线
+            clozes = self._page._cloze_rects()
+            if clozes:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(self.CLOZE_LINE))
+                for x, y, w, h in clozes:
+                    p.drawRect(QRectF(x, y + h - 2.0, w, 2.0))
+            # 2) 划选：只画天蓝细边框，不铺浅底色、不碰原生选区。
+            rects = self._page._multi_rects()
+            if self._page.multi_mode:
+                rects = rects + self._page._drag_rects()
+            if rects:
+                p.setRenderHint(QPainter.Antialiasing, True)
+                p.setPen(QPen(QColor(self.SELECT_BLUE), 1.0))
+                p.setBrush(Qt.NoBrush)
+                for x, y, w, h in rects:
+                    p.drawRect(QRectF(x - 0.5, y + 0.5, w + 1.0, max(1.0, h - 1.0)))
+        except Exception:
+            # 覆盖层只是装饰：任何异常都不能让主界面崩掉。
+            pass
+        finally:
+            p.end()
 
 
 class CardEditPage(Page):
@@ -260,6 +264,8 @@ class CardEditPage(Page):
             self._saved_new = False                   # 新建卡保存后：按钮变「继续新建」
         self._multi_future: list[list] = []           # 划选范围的重做栈
         self.multi_mode = False
+        self._drag_anchor = None                      # 划选时按下的字符位置
+        self._drag_range = None                       # 划选时正在拖的范围
         self._reveal = True
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
@@ -343,6 +349,7 @@ class CardEditPage(Page):
         # 长按只选中一个字/词（Qt 在中文里会把「一整句」当一个词，必须自己收回来），
         # 再用蓝色手柄扩选。
         self._lp_press = None
+        self._text_focus_policy = self.text.focusPolicy()
         self._lp_auto = None          # 长按自动选中的那一个字/词
         self._lp_guard = False        # 长按后短暂保护：把 Qt 扩出来的一大段收回去
         self._lp_clamping = False
@@ -583,27 +590,45 @@ class CardEditPage(Page):
         elif text is not None and obj is text.viewport():
             if ev.type() == QEvent.MouseButtonPress:
                 if ev.button() == Qt.LeftButton:
-                    self._lp_press = ev.position().toPoint()
+                    pos = ev.position().toPoint()
+                    self._lp_press = pos
                     self._lp_auto = None
+                    if self.multi_mode:
+                        # 划选完全不碰 QTextEdit 的光标/选区：不出现光标、原生选中底色
+                        # 和安卓选区手柄，避免它们在部分机型上崩溃。
+                        self._drag_anchor = self._pos_under(pos)
+                        self._drag_range = None
+                        self._refresh_overlay()
+                        return True
                     self._lp_guard = True
                     self._lp_guard_timer.start(1100)
                     self._lp_timer.start(600)
             elif ev.type() == QEvent.MouseMove:
                 pos = ev.position().toPoint()
-                if (self._lp_press is not None
+                if self.multi_mode:
+                    if (ev.buttons() & Qt.LeftButton) and self._drag_anchor is not None:
+                        now = self._pos_under(pos)
+                        a, b = sorted((self._drag_anchor, now))
+                        self._drag_range = (a, b) if b > a else None
+                        self._refresh_overlay()
+                        return True
+                elif (self._lp_press is not None
                         and (pos - self._lp_press).manhattanLength() > 8):
-                    # 用户主动拖了：不再自动收敛，交给拖选手柄/划词
+                    # 用户主动拖了：不再自动收敛，交给拖选手柄
                     self._lp_timer.stop()
                     self._lp_reclamp.stop()
                     self._lp_guard = False
-                    if self.multi_mode:
-                        self._drag_mark(pos)
             elif ev.type() == QEvent.MouseButtonRelease:
+                if self.multi_mode:
+                    if self._drag_range:
+                        self._collect_multi(span=self._drag_range)
+                    self._drag_range = None
+                    self._drag_anchor = None
+                    self._refresh_overlay()
+                    return True
                 self._lp_timer.stop()
                 self._lp_reclamp.stop()
                 self._lp_guard = False
-                if self.multi_mode:
-                    self._collect_multi()
             elif ev.type() == QEvent.Resize:
                 self._refresh_overlay()
         return super().eventFilter(obj, ev)
@@ -669,19 +694,6 @@ class CardEditPage(Page):
 
     def _end_lp_guard(self):
         self._lp_guard = False
-
-    def _drag_mark(self, viewport_pos):
-        """划词：手指拖到哪，就把从按下的位置到这里的文字标成天蓝。"""
-        anchor = getattr(self, "_lp_press", None)
-        if anchor is None:
-            return
-        a = self._pos_under(anchor)
-        b = self._pos_under(viewport_pos)
-        c = QTextCursor(self.text.document())
-        c.setPosition(min(a, b))
-        c.setPosition(max(a, b), QTextCursor.KeepAnchor)
-        self.text.setTextCursor(c)
-        self._refresh_overlay()
 
     def _show_bottom(self, on: bool):
         """编辑模式下格式条常驻在可见区底部（参考图 2 / 图 4）。
@@ -860,15 +872,20 @@ class CardEditPage(Page):
         r.setEnabled(bool(self._multi_future) or doc.isRedoAvailable())
 
     def _apply_multi_visuals(self):
-        """划选时无光标、无浅底色，只用覆盖层的细框表示选区。"""
+        """划选时不显示光标/原生选中底色，只用覆盖层的细框表示选区。
+
+        之前用 setCursorWidth(0) + 透明选中底色，部分安卓机型会直接崩；
+        改成让输入框失去焦点：系统不画光标，也不会弹原生选区手柄/浮条。
+        """
         if not hasattr(self, "text"):
             return
-        self.text.setCursorWidth(0 if self.multi_mode else 1)
-        tp = self.text.palette()
-        tp.setColor(QPalette.Highlight,
-                    QColor(0, 0, 0, 0) if self.multi_mode else QColor(18, 165, 255, 90))
-        tp.setColor(QPalette.HighlightedText, QColor(W.T["ink"]))
-        self.text.setPalette(tp)
+        if self.multi_mode:
+            self.text.setFocusPolicy(Qt.NoFocus)
+            self.text.clearFocus()
+        else:
+            self.text.setFocusPolicy(self._text_focus_policy)
+            if self._mode == "edit":
+                self.text.setFocus()
         self._refresh_overlay()
 
     def _toggle_multi(self):
@@ -889,15 +906,22 @@ class CardEditPage(Page):
         self._paint_multi()
         self._refresh_undo_btns()
         if self._mode == "edit":
-            self.text.setFocus()
             self._show_bottom(True)
 
-    def _collect_multi(self, toggle: bool = True):
-        """划选一段：新范围若和已有框重叠就取消它们，否则加进来。"""
-        cur = self.text.textCursor()
-        if not cur.hasSelection():
+    def _collect_multi(self, toggle: bool = True, span=None):
+        """划选一段：新范围若和已有框重叠就取消它们，否则加进来。
+
+        span=(start, end) 是划选拖出来的范围；不传时退回读原生选区。
+        """
+        if span is None:
+            cur = self.text.textCursor()
+            if not cur.hasSelection():
+                return
+            s, e = cur.selectionStart(), cur.selectionEnd()
+        else:
+            s, e = span
+        if e <= s:
             return
-        s, e = cur.selectionStart(), cur.selectionEnd()
         self._multi_hist.append(list(self._multi_sel))
         self._multi_future.clear()
         hit = [r for r in self._multi_sel if r[0] < e and s < r[1]]
@@ -905,7 +929,6 @@ class CardEditPage(Page):
             # 再划一次同一段 = 取消这些框
             self._multi_sel = [r for r in self._multi_sel if r not in hit]
             self._paint_multi()
-            self._sink_cursor(e)
             self._refresh_undo_btns()
             self.app.toast("已取消这句的划选")
             return
@@ -917,7 +940,6 @@ class CardEditPage(Page):
             else:
                 merged.append((a, b))
         self._multi_sel = merged
-        self._sink_cursor(e)
         self._paint_multi()
         self._refresh_undo_btns()
 
@@ -940,6 +962,9 @@ class CardEditPage(Page):
             while block.isValid() and block.position() < b:
                 bpos = block.position()
                 blk = block.layout()
+                if blk is None:
+                    block = block.next()
+                    continue
                 for i in range(blk.lineCount()):
                     line = blk.lineAt(i)
                     ls = bpos + line.textStart()
@@ -961,12 +986,9 @@ class CardEditPage(Page):
     def _multi_rects(self) -> list:
         return self._rects_for(self._multi_sel)
 
-    def _selection_rects(self) -> list:
-        """当前正在拖选的范围（划词时边拖边标色）。"""
-        cur = self.text.textCursor()
-        if not cur.hasSelection():
-            return []
-        return self._rects_for([(cur.selectionStart(), cur.selectionEnd())])
+    def _drag_rects(self) -> list:
+        """划选时正在拖的细框（还没松手、没进 _multi_sel）。"""
+        return self._rects_for([self._drag_range]) if self._drag_range else []
 
     def _cloze_ranges(self) -> list:
         """文档里所有挖空片段的字符范围。"""
@@ -1157,6 +1179,9 @@ class CardEditPage(Page):
     def _fmt_cloze(self):
         """挖空：当前选区和所有划选框一起挖掉，然后退出划选模式。"""
         was_multi = self.multi_mode
+        if was_multi and not self._multi_sel:
+            self.app.toast("请先划选要挖空的文字")
+            return
         self._each_range(lambda ed: F.apply_cloze(ed, notify=None))
         if was_multi:
             self._toggle_multi()          # 收起划选（清框、开关关掉）

@@ -448,7 +448,7 @@ def _is_han(ch: str) -> bool:
 # 中文词语/成语词典：由 jieba 的 dict.txt 筛选（常用词 + 成语标记词条），
 # 只保留「词语 词频」两列，安卓/桌面都直接读同一份文本，不依赖第三方 Python 包。
 _HAN_WORDS: dict[str, int] | None = None
-_MAX_HAN_WORD = 8
+_MAX_HAN_WORD = 4   # 只合并词语和成语，不再把 5 个字以上的长词整段吞进来
 
 
 def _han_words() -> dict[str, int]:
