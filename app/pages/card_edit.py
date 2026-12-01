@@ -1173,7 +1173,7 @@ class CardEditPage(Page):
         frame.setStyleSheet(
             f"QFrame#previewPage{{background:{page};border-radius:0;}}")
         fl = QVBoxLayout(frame)
-        fl.setContentsMargins(16, 8, 16, 16)
+        fl.setContentsMargins(16, 0, 16, 16)
         fl.setSpacing(6)
         fl.addWidget(widget, 0, Qt.AlignTop | Qt.AlignHCenter)
         fl.addStretch(1)
