@@ -1635,7 +1635,7 @@ class RateSegment(ClickFrame):
 
     rated = Signal(int)
 
-    MIN_H = 56
+    MIN_H = 48
     CARD_RADIUS = 22
 
     def __init__(self, idx: int, name: str, color: str, pale: str,
@@ -1653,7 +1653,7 @@ class RateSegment(ClickFrame):
         self._hover = False
 
         v = QVBoxLayout(self)
-        v.setContentsMargins(4, 6, 4, 8)
+        v.setContentsMargins(4, 5, 4, 5)
         v.setSpacing(0)
         v.addStretch(1)
         self._t = QLabel(name)

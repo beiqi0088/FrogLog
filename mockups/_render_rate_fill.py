@@ -29,13 +29,13 @@ def text(d, xy, s, f, fill, anchor="la"):
     d.text(xy, s, font=f, fill=fill, anchor=anchor)
 
 
-def panel(mode, title, caption):
+def panel(mode, title, caption, ch=150):
     W, H = 450, 240
     img = Image.new("RGB", (W * S, H * S), PAGE)
     d = ImageDraw.Draw(img)
     text(d, (20 * S, 12 * S), title, F(15, True), INK)
 
-    cx, cy, cw, ch, r = 20, 46, 410, 150, 20
+    cx, cy, cw, r = 20, 46, 410, 20
     d.rounded_rectangle([cx * S, cy * S, (cx + cw) * S, (cy + ch) * S],
                         radius=r * S, fill=CARD)
 
@@ -122,8 +122,8 @@ def panel(mode, title, caption):
 
 panels = [
     panel("now", "现状 · 红框里大片留白", "四块浮在白卡中间：左右 12px、块间 5px、下方还有一条白边"),
-    panel("fillA", "方案 A · 完全铺满（推荐）", "四块贴边零间隙、一直铺到卡片底部，外侧底角跟随卡片圆角"),
-    panel("fillB", "方案 B · 铺满宽度、保留呼吸", "去掉左右与底部白边，块间留 8px，四个圆角保留"),
+    panel("fillA", "方案 A · 完全铺满（推荐）", "四块贴边零间隙、铺到卡片底部，外侧底角跟随卡片圆角；块高 48", ch=112),
+    panel("fillB", "方案 B · 铺满宽度、保留呼吸", "去掉左右与底部白边，块间留 8px，四个圆角保留", ch=112),
 ]
 
 W, H = panels[0].size
