@@ -56,8 +56,57 @@ def draw_frame_trend(p, r, col):
                               for fx, fy in pts]))
 
 
-CANDIDATES = [("折线", draw_trend), ("圆环", draw_ring), ("双柱", draw_two_bars),
-              ("框 + 折线", draw_frame_trend)]
+def draw_axis_line(p, r, col):
+    w, h = r.width(), r.height()
+    ax, ay = r.left() + w * 0.16, r.top() + h * 0.84
+    p.setPen(QPen(col, 4.0, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(QPointF(ax, r.top() + h * 0.16), QPointF(ax, ay))
+    p.drawLine(QPointF(ax, ay), QPointF(r.left() + w * 0.92, ay))
+    pts = [(0.30, 0.66), (0.54, 0.44), (0.80, 0.30)]
+    p.setPen(QPen(col, 5.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPolyline(QPolygonF([QPointF(r.left() + w * fx, r.top() + h * fy)
+                              for fx, fy in pts]))
+    p.setPen(Qt.NoPen); p.setBrush(col)
+    for fx, fy in pts:
+        p.drawEllipse(QPointF(r.left() + w * fx, r.top() + h * fy), w * 0.055, w * 0.055)
+    p.setPen(QPen(col, 3.0, Qt.DashLine))
+    p.setBrush(Qt.NoBrush)
+    p.drawLine(QPointF(r.left() + w * 0.80, r.top() + h * 0.34),
+               QPointF(r.left() + w * 0.80, ay - h * 0.04))
+
+
+def draw_bars_line(p, r, col):
+    w, h = r.width(), r.height()
+    base = r.top() + h * 0.84
+    p.setPen(Qt.NoPen); p.setBrush(col)
+    bw = w * 0.15
+    for fx, fh in ((0.30, 0.30), (0.52, 0.46), (0.74, 0.62)):
+        bh = h * fh
+        p.drawRoundedRect(QRectF(r.left() + w * fx - bw / 2, base - bh, bw, bh),
+                          bw * 0.45, bw * 0.45)
+    p.setPen(QPen(col, 3.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    p.drawPolyline(QPolygonF([
+        QPointF(r.left() + w * 0.30, base - h * 0.42),
+        QPointF(r.left() + w * 0.52, base - h * 0.60),
+        QPointF(r.left() + w * 0.74, base - h * 0.76)]))
+
+
+def draw_ring_bars(p, r, col):
+    w, h = r.width(), r.height()
+    p.setPen(QPen(col, 4.2, Qt.SolidLine, Qt.RoundCap))
+    p.setBrush(Qt.NoBrush)
+    p.drawArc(QRectF(r.left() + 4, r.top() + 4, w - 8, h - 8), 40 * 16, 280 * 16)
+    p.setPen(Qt.NoPen); p.setBrush(col)
+    bw = w * 0.10
+    base = r.top() + h * 0.70
+    for fx, fh in ((0.36, 0.16), (0.50, 0.28), (0.64, 0.40)):
+        p.drawRoundedRect(QRectF(r.left() + w * fx - bw / 2, base - h * fh, bw, h * fh),
+                          bw * 0.45, bw * 0.45)
+
+
+CANDIDATES = [("坐标轴 + 折线点", draw_axis_line), ("三柱 + 折线", draw_bars_line),
+              ("圆环 + 三柱", draw_ring_bars)]
 
 
 class Shot(QWidget):
@@ -72,7 +121,7 @@ class Shot(QWidget):
         p.setFont(QFont(theme.FONT, 9))
         p.setPen(QColor("#26211A"))
         p.drawText(QRectF(14, 8, 400, 20), Qt.AlignLeft | Qt.AlignVCenter,
-                    "统计图标 · 4 个简约候选（3 倍放大，圆角胶囊内）")
+                    "统计图标 · 3 个更丰富的候选（3 倍放大）")
         x = 16
         for name, fn in CANDIDATES:
             # 未选中（深底 + 米白图标）

@@ -1362,13 +1362,28 @@ class NavButton(QPushButton):
             p.drawLine(_p(0.36, 0.14), _p(0.36, 0.74))
             p.drawLine(_p(0.64, 0.26), _p(0.64, 0.86))
         elif key == "insights":
-            # 统计：一条上扬的折线（三笔，极简）
+            # 统计：坐标轴 + 折线 + 三个数据点 + 一条虚线参考线
+            col = p.pen().color()
             w, h = r.width(), r.height()
-            pts = [(0.06, 0.80), (0.38, 0.42), (0.62, 0.56), (0.94, 0.20)]
-            path = QPolygonF([QPointF(r.left() + w * fx, r.top() + h * fy)
+            ax = r.left() + w * 0.16
+            ay = r.top() + h * 0.84
+            p.setPen(QPen(col, 1.3, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(ax, r.top() + h * 0.16), QPointF(ax, ay))
+            p.drawLine(QPointF(ax, ay), QPointF(r.left() + w * 0.92, ay))
+            pts = [(0.30, 0.66), (0.54, 0.44), (0.80, 0.30)]
+            poly = QPolygonF([QPointF(r.left() + w * fx, r.top() + h * fy)
                               for fx, fy in pts])
-            p.setPen(QPen(p.pen().color(), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.drawPolyline(path)
+            p.setPen(QPen(col, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPolyline(poly)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            for fx, fy in pts:
+                p.drawEllipse(QPointF(r.left() + w * fx, r.top() + h * fy),
+                              w * 0.055, w * 0.055)
+            p.setPen(QPen(col, 1.0, Qt.DashLine, Qt.RoundCap))
+            p.setBrush(Qt.NoBrush)
+            p.drawLine(QPointF(r.left() + w * 0.80, r.top() + h * 0.34),
+                       QPointF(r.left() + w * 0.80, ay - h * 0.04))
 
 class Bar(QProgressBar):
     """细进度条（QProgressBar 样式化，自动跟随宽度）。"""
