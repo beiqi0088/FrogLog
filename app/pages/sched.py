@@ -70,11 +70,6 @@ class SchedPage(Page):
         hl.addWidget(self.fuzz)
         body.addWidget(row)
 
-        self.bury_new = self._check(body, "新卡作答后搁置兄弟卡",
-                                    bool(self.cfg.get("bury_new", False)))
-        self.bury_reviews = self._check(body, "复习卡作答后搁置兄弟卡",
-                                        bool(self.cfg.get("bury_reviews", False)))
-
         # 轻松日：周一到周日各自的排卡强度（Anki 的 Easy Days）
         t = QLabel("轻松日（这些天少排卡）")
         t.setObjectName("sub")
@@ -104,10 +99,6 @@ class SchedPage(Page):
             self.easy_boxes.append(cb)
         body.addWidget(grid)
 
-        hint = QLabel("兄弟卡 = 同一笔记下内容相同的多张卡（编辑器右上「兄弟卡」可创建）")
-        hint.setWordWrap(True)
-        hint.setObjectName("sub")
-        body.addWidget(hint)
         self.add(card)
 
         save = W.PrimaryButton("保存")
@@ -172,8 +163,6 @@ class SchedPage(Page):
             "easy_days": [1.0 if b.currentIndex() == 0 else
                           (0.5 if b.currentIndex() == 1 else 0.0)
                           for b in self.easy_boxes],
-            "bury_new": bool(self.bury_new.isChecked()),
-            "bury_reviews": bool(self.bury_reviews.isChecked()),
         }
         if self.deck_id:
             self.store.set_deck_config(self.deck_id, **cfg)

@@ -1628,40 +1628,30 @@ class RatingButton(ClickFrame):
 
 
 class RateSegment(ClickFrame):
-    """评分条里的一段：浅 pastel 底 + 同色系文字；选中变实色白字，无边框无阴影。
-
-    四块铺满整条卡片：块间无间隙，最外侧两块的下角跟随卡片圆角。
-    """
+    """AnkiDroid 风格评分块：实色底、白字，时间在上、档位在下，方角通栏。"""
 
     rated = Signal(int)
 
-    MIN_H = 48
-    CARD_RADIUS = 22
-
-    def __init__(self, idx: int, name: str, color: str, pale: str,
-                 edge: str | None = None, parent=None):
+    def __init__(self, idx: int, name: str, color: str, parent=None):
         super().__init__(parent)
         self.idx = idx
-        self._edge = edge          # "left" / "right"：铺满时贴卡片外角
-        self.setMinimumHeight(self.MIN_H)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setCursor(Qt.PointingHandCursor)
         self._name = name
         self._color = QColor(color)
-        self._pale = QColor(pale)
         self._active = False
         self._hover = False
 
         v = QVBoxLayout(self)
-        v.setContentsMargins(4, 5, 4, 5)
+        v.setContentsMargins(4, 7, 4, 9)
         v.setSpacing(0)
         v.addStretch(1)
-        self._t = QLabel(name)
-        self._t.setAlignment(Qt.AlignCenter)
-        v.addWidget(self._t)
-        self._h = QLabel("")
+        self._h = QLabel("")          # 时间（在上，小号）
         self._h.setAlignment(Qt.AlignCenter)
         v.addWidget(self._h)
+        self._t = QLabel(name)        # 档位（在下，大字）
+        self._t.setAlignment(Qt.AlignCenter)
+        v.addWidget(self._t)
         v.addStretch(1)
         self._restyle()
         self.clicked.connect(lambda: self.rated.emit(self.idx))
@@ -1672,20 +1662,14 @@ class RateSegment(ClickFrame):
 
     def set_active(self, on: bool):
         self._active = on
-        self._restyle()
         self.update()
 
-    def _fg(self) -> QColor:
-        if self._active:
-            return QColor("#FFFFFF")
-        return self._color.darker(108)
-
     def _restyle(self):
-        fg = self._fg().name()
-        self._t.setStyleSheet(
-            f"background:transparent;font-size:15px;font-weight:700;color:{fg};")
         self._h.setStyleSheet(
-            f"background:transparent;font-size:9.5px;font-weight:700;color:{fg};")
+            "background:transparent;font-size:11px;font-weight:600;"
+            "color:rgba(255,255,255,225);")
+        self._t.setStyleSheet(
+            "background:transparent;font-size:16px;font-weight:700;color:#FFFFFF;")
 
     def enterEvent(self, e):
         self._hover = True
@@ -1699,116 +1683,46 @@ class RateSegment(ClickFrame):
 
     def paintEvent(self, e):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        fill = QColor(self._color) if self._active else QColor(self._pale)
-        if self._hover and not self._active:
-            fill = fill.darker(103)
-        p.setPen(Qt.NoPen)
-        p.setBrush(fill)
-        r = QRectF(0, 0, self.width(), self.height())
-        rad = float(self.CARD_RADIUS)
-        if not self._edge or rad <= 0:
-            p.drawRect(r)
-            return
-        path = QPainterPath()
-        path.moveTo(r.left(), r.top())
-        path.lineTo(r.right(), r.top())
-        if self._edge == "left":
-            path.lineTo(r.right(), r.bottom())
-            path.lineTo(r.left() + rad, r.bottom())
-            path.arcTo(QRectF(r.left(), r.bottom() - 2 * rad, 2 * rad, 2 * rad), 270, -90)
-        else:
-            path.lineTo(r.right(), r.bottom() - rad)
-            path.arcTo(QRectF(r.right() - 2 * rad, r.bottom() - 2 * rad, 2 * rad, 2 * rad), 0, -90)
-            path.lineTo(r.left(), r.bottom())
-        path.closeSubpath()
-        p.drawPath(path)
+        fill = QColor(self._color)
+        if self._active:
+            fill = fill.darker(115)
+        elif self._hover:
+            fill = fill.darker(108)
+        p.fillRect(self.rect(), fill)
 
 
 class RateBar(QFrame):
-    """底部评分卡：顶部一行统计，下面四个矮评分块（无分隔线、无阴影）。
-
-    统计行始终显示；四个评分块只在可评分时出现（set_segments_visible）。
-    """
+    """底部评分条：四块实色方角，通栏、无间隙（AnkiDroid 风格）。"""
 
     rated = Signal(int)
 
-    HEAD_GAP = 12
+    HEIGHT = 64
 
     def __init__(self, rates, parent=None):
         super().__init__(parent)
         self.setObjectName("rateBar")
-        self._bg: str | None = None
-        outer = QVBoxLayout(self)
-        # 四档铺满卡片：左右/底部不再留白，只保留统计行上方的 6px
-        outer.setContentsMargins(0, 6, 0, 0)
-        outer.setSpacing(self.HEAD_GAP)
+        self.setFixedHeight(self.HEIGHT)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-        head = QHBoxLayout()
-        head.setContentsMargins(2, 0, 2, 0)
-        head.setSpacing(8)
-        self._stats = None
-        self._head = head
-        outer.addLayout(head)
-
-        self._seg_host = QWidget()
-        row = QHBoxLayout(self._seg_host)
+        row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         self.buttons = []
-        n = len(rates)
-        for idx, name, color, pale, _edge, _fg in rates:
-            edge = "left" if idx == 0 else ("right" if idx == n - 1 else None)
-            seg = RateSegment(idx, name, color, pale, edge)
+        for idx, name, color, _pale, _edge, _fg in rates:
+            seg = RateSegment(idx, name, color)
             seg.rated.connect(self.rated)
             row.addWidget(seg, 1)
             self.buttons.append(seg)
-        outer.addWidget(self._seg_host, 1)
-
-    # ---- 统计行 ----
-    def set_stats(self, widget):
-        # 统计居中：两侧留白
-        self._stats = widget
-        self._head.addStretch(1)
-        self._head.addWidget(widget, 0, Qt.AlignHCenter)
-        self._head.addStretch(1)
 
     # ---- 显示/隐藏四档 ----
     def set_segments_visible(self, on: bool):
-        self._seg_host.setVisible(on)
-        self.updateGeometry()
-        self.update()
+        self.setVisible(on)
 
     def segments_visible(self) -> bool:
-        return self._seg_host.isVisible()
+        return self.isVisible()
 
     def full_height(self) -> int:
-        """完整高度（含四档），用于底部区域定高。"""
-        h = self.layout().sizeHint().height()
-        if not self._seg_host.isVisible():
-            h += self._seg_host.sizeHint().height() + self.HEAD_GAP
-        return h
-
-    def sizeHint(self):
-        s = super().sizeHint()
-        if not self._seg_host.isVisible():
-            # 未评分时也按完整高度算，避免底部区域高度跳动
-            extra = self._seg_host.sizeHint().height() + self.HEAD_GAP
-            return QSize(s.width(), s.height() + extra)
-        return s
-
-    def set_bg(self, color: str | None):
-        self._bg = color
-        self.update()
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(self._bg or T["panel"]))
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()),
-                          RateSegment.CARD_RADIUS, RateSegment.CARD_RADIUS)
+        return self.HEIGHT
 
 
 class SelectBox(QWidget):

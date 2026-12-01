@@ -892,17 +892,6 @@ class MainWindow(QMainWindow):
         q.insert(pos, card)
         ses.setdefault("requeued", []).append(card["id"])
 
-    @staticmethod
-    def _drop_from_queue(ses: dict, ids: set):
-        """把某些卡从会话队列里摘掉（bury 兄弟时用），顺带修正 index。"""
-        if not ids or not ses:
-            return
-        q = ses["queue"]
-        old = list(q)
-        q[:] = [c for c in old if c.get("id") not in ids]
-        gone_before = sum(1 for c in old[:ses["index"]] if c.get("id") in ids)
-        ses["index"] = max(0, ses["index"] - gone_before)
-
     def rate_card(self, rating: int):
         ses = self.session
         if not ses:
@@ -938,13 +927,6 @@ class MainWindow(QMainWindow):
                                        was_new=(pre_state == "new"),
                                        was_review=(pre_state == "review"),
                                        persist=False)
-            # bury 兄弟卡（Anki 的 BuryMode，默认关，可在卡组选项里开）
-            if ((pre_state == "new" and cfg.get("bury_new"))
-                    or (pre_state == "review" and cfg.get("bury_reviews"))):
-                buried = self.store.bury_siblings(card.get("note_id"), card.get("id"),
-                                                  persist=False)
-                if buried:
-                    self._drop_from_queue(ses, set(buried))
             # Anki 的行为：点了「重来」进学习/重学步骤后，到点要再出现一次（同一会话内）
             if res["state"] in ("learning", "relearning"):
                 self._requeue_learning(ses, card, int(res["due"]))

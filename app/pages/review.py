@@ -17,12 +17,12 @@ from core import now_ms
 from pages.library import OneLineLabel
 
 RATE_DEFS = [
-    # idx, 名称, 主色, 浅底, 描边, 文字色
-    # 四档走「红 → 橙 → 绿 → 青绿」递进，浅色底保持小清新、不压视线
-    (0, "重来", "#C0392B", "#FBE9E6", "#F2C7C0", "#B23A2C"),
-    (1, "困难", "#C77E1B", "#FBF0DC", "#F0D9B4", "#A96B10"),
-    (2, "记住", "#2F7A4F", "#E7F2EA", "#C6DFCE", "#2A6C46"),
-    (3, "轻松", "#0F9D6E", "#E2F4EC", "#BCE4D5", "#0B8A61"),
+    # idx, 名称, 实色底, 浅底, 描边, 文字色
+    # AnkiDroid 风格：实色块 + 白字（红 / 灰 / 绿 / 蓝）
+    (0, "重来", "#B23B36", "#FBE9E6", "#F2C7C0", "#B23A2C"),
+    (1, "困难", "#6F6F6F", "#F1F1F1", "#D8D8D8", "#5E5E5E"),
+    (2, "记住", "#4F9C4F", "#E7F2EA", "#C6DFCE", "#2A6C46"),
+    (3, "轻松", "#428FBF", "#E4F0F7", "#BAD9EC", "#2F6E96"),
 ]
 
 
@@ -379,6 +379,36 @@ class QuestPill(QPushButton):
         self.setToolTip("倒计时中 · 离开学习页会暂停" if running else "已暂停 · 回到学习页继续")
 
 
+class StatsCard(QWidget):
+    """统计行的独立白色胶囊卡：和评分条分离，浮在它上面。"""
+
+    HEIGHT = 44
+    SIDE = 20
+
+    def __init__(self, child, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(self.HEIGHT)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._bg: str | None = None
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(self.SIDE, 0, self.SIDE, 0)
+        lay.addStretch(1)
+        lay.addWidget(child, 0, Qt.AlignVCenter)
+        lay.addStretch(1)
+
+    def set_bg(self, color: str | None):
+        self._bg = color
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self._bg or W.T["panel"]))
+        r = QRectF(self.SIDE, 0, self.width() - self.SIDE * 2, self.height())
+        p.drawRoundedRect(r, self.HEIGHT / 2, self.HEIGHT / 2)
+
+
 class StatsChip(QWidget):
     """底部中间的小胶囊底：白底 + 细描边 + 大圆角（自绘，保证圆角一致）。
 
@@ -517,7 +547,8 @@ class ReviewPage(QWidget):
         # 和普通页 dock 使用同一份固定手势区间距：冷启动 Insets=0 与点击手势条后
         # 都保持相同高度，按钮不会先贴底、随后再向上跳。
         bottom_pad = self.app.chrome_bottom_padding()
-        self.bottom_lay.setContentsMargins(20, 8, 20, 10 + bottom_pad)
+        # 左右不设边距：评分条要通栏铺满；统计胶囊卡自己内缩 20
+        self.bottom_lay.setContentsMargins(0, 8, 0, 10 + bottom_pad)
         self.bottom_lay.setSpacing(10)
         outer.addWidget(self.bottom)
 
@@ -627,7 +658,7 @@ class ReviewPage(QWidget):
         # 底部计数胶囊 + 四档评分条：统一纯白底，7 套模板都保持一致。
         fill = "#FFFFFF"
         self._bottom_fill = fill
-        for w in (getattr(self, "_stat_chip", None), getattr(self, "_rate_box", None)):
+        for w in (getattr(self, "_stat_chip", None), getattr(self, "_stat_card", None)):
             if w is not None:
                 w.set_bg(fill)
 
@@ -1132,6 +1163,10 @@ class ReviewPage(QWidget):
             lambda: self._open_menu(chip, self._current_card))
         self._stat_chip = chip
 
+        # 统计行独立成卡（与评分条分离，始终显示）
+        self._stat_card = StatsCard(chip)
+        self.bottom_lay.addWidget(self._stat_card)
+
         # 翻面/提交/评分三态共用一个固定高度容器：高度取三者最高（评分态），
         # 这样「显示答案」前后底部底色高度一致，卡片区不会跟着上下跳。
         self._bottom_swap = QWidget()
@@ -1142,7 +1177,7 @@ class ReviewPage(QWidget):
         # 问答：显示答案（去掉提示语，只留主按钮）
         self._reveal_box = QWidget()
         bl = QVBoxLayout(self._reveal_box)
-        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setContentsMargins(20, 0, 20, 0)
         bl.setSpacing(8)
         btn = W.PrimaryButton("显示答案")
         btn.clicked.connect(self._reveal)
@@ -1153,7 +1188,7 @@ class ReviewPage(QWidget):
         # 多选：提交答案
         self._submit_box = QWidget()
         sl = QVBoxLayout(self._submit_box)
-        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setContentsMargins(20, 0, 20, 0)
         sl.setSpacing(8)
         self._submit_btn = W.PrimaryButton("提交答案")
         self._submit_btn.clicked.connect(self._submit)
@@ -1162,9 +1197,8 @@ class ReviewPage(QWidget):
         sl.addWidget(self._submit_btn)
         sw.addWidget(self._submit_box)
 
-        # 4 档合成一张纸感评分条（无阴影）：彩色主文字 + 同色系浅底间隔胶囊
+        # 4 档实色评分条（AnkiDroid 风格）：通栏、方角、无间隙
         rates = W.RateBar(RATE_DEFS)
-        rates.set_stats(chip)
         rates.rated.connect(self._rate)
         self._rate_btns = rates.buttons
         self._rate_box = rates
@@ -1174,7 +1208,7 @@ class ReviewPage(QWidget):
         fill = getattr(self, "_bottom_fill", None)
         if fill:
             chip.set_bg(fill)
-            rates.set_bg(fill)
+            self._stat_card.set_bg(fill)
         self._bottom_ready = True
         self._equalize_bottom()
 

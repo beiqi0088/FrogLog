@@ -382,17 +382,6 @@ class CardEditPage(Page):
         lay.addWidget(self.tpl_btn)
         self.tpl_btn.setVisible(False)
 
-        sibling = QPushButton("兄弟卡")
-        sibling.setCursor(Qt.PointingHandCursor)
-        sibling.setFixedHeight(28)
-        sibling.setToolTip("复制成同一笔记的另一张卡（独立调度，可开「bury 兄弟」避免同天出现）")
-        sibling.setStyleSheet(
-            f"QPushButton{{background:transparent;border:none;color:{W.T['ink2']};"
-            f"font-size:13.5px;font-weight:600;padding:0 6px;}}"
-            f"QPushButton:hover{{color:{W.T['brand']};}}")
-        sibling.clicked.connect(self._add_sibling)
-        lay.addWidget(sibling)
-
         save = QPushButton("保存")
         save.setCursor(Qt.PointingHandCursor)
         save.setStyleSheet(
@@ -410,27 +399,6 @@ class CardEditPage(Page):
         t = QGuiApplication.clipboard().text()
         if t:
             self.text.insertPlainText(t)
-
-    def _add_sibling(self):
-        """把当前卡复制成同一笔记的兄弟卡，并打开新卡继续编辑。"""
-        if not self._has_content():
-            self.app.toast("先写点内容")
-            return
-        if not self._persist():
-            self.app.toast("保存失败")
-            return
-        card = self.card or {}
-        sib = self.store.add_sibling(card.get("id"))
-        if not sib:
-            self.app.toast("先保存这张卡")
-            return
-        self.app.toast("已创建兄弟卡（同一笔记，独立调度）")
-        # 用「替换」而不是「入栈」：否则返回会先回到刚编辑的那张原卡，要按两次
-        self.app._nav_back = True
-        try:
-            self.app.show_page("card_edit", card_id=sib["id"])
-        finally:
-            self.app._nav_back = False
 
     def _open_templates(self):
         """更换模板：先静默保存草稿，再跳到模板页面（点一下即时换肤）。"""

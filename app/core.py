@@ -35,8 +35,6 @@ DEFAULT_SCHED = {
     "max_interval": 36500.0,
     "fuzz": True,
     "easy_days": [1.0] * 7,     # 轻松日：周一..周日，1.0 正常 / 0.5 减少 / 0.0 最少
-    "bury_new": False,          # 新卡作答后 bury 兄弟（Anki 26 默认关）
-    "bury_reviews": False,      # 复习卡作答后 bury 兄弟（Anki 26 默认关）
     "load_balance": True,       # Load Balancer（Anki 26 默认开）
 }
 MIN_EASE, MAX_EASE = 1.3, 3.2
@@ -1542,49 +1540,6 @@ class Store:
                 out.add(d)
         return sorted(out)
 
-    def add_sibling(self, card_id: str) -> dict | None:
-        """把一张卡复制成同笔记的兄弟卡（内容一样、独立调度）。"""
-        src = self.card(card_id)
-        if not src:
-            return None
-        note_id = src.get("note_id") or src["id"]
-        src["note_id"] = note_id
-        t = now_ms()
-        copy = {k: v for k, v in src.items() if k not in ("id", "created", "due",
-                                                          "interval", "reps", "ease",
-                                                          "lapses", "last_review",
-                                                          "state", "step",
-                                                          "stability", "difficulty",
-                                                          "suspended", "archived",
-                                                          "buried_until", "done_at")}
-        copy.update({
-            "id": uid("c_"), "note_id": note_id, "created": t, "due": t,
-            "interval": 0.0, "reps": 0, "ease": DEFAULT_EASE, "lapses": 0,
-            "last_review": None, "state": "new", "step": 0,
-            "suspended": False, "archived": False,
-        })
-        copy.pop("tags", None)
-        copy["tags"] = list(src.get("tags") or [])
-        self.cards.append(copy)
-        self.save()
-        return copy
-
-    def bury_siblings(self, note_id: str | None, exclude_id: str | None = None,
-                      persist: bool = True) -> list[str]:
-        """把同笔记的其它卡搁置到今天结束（Anki 的 bury siblings）。"""
-        out = []
-        tm = time.localtime()
-        tomorrow = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday + 1,
-                                0, 0, 0, 0, 0, -1)) * 1000
-        for c in self.siblings(note_id, exclude_id):
-            if c.get("suspended"):
-                continue
-            c["buried_until"] = int(tomorrow)
-            out.append(c["id"])
-        if out and persist:
-            self.save()
-        return out
-
     def add_group_cards(self, deck_id: str, group: str, items: list[dict]) -> int:
         """把一批卡片写进指定卡组（卡组不存在则新建）。"""
         d = self.deck(deck_id)
@@ -1717,7 +1672,7 @@ class Store:
     # Load Balancer 按「预设」聚合：卡组选项完全一样的一组卡包，共用一份负载曲线
     CFG_KEYS = ("learn_steps", "relearn_steps", "graduating", "easy", "retention",
                 "new_per_day", "review_per_day", "max_interval", "fuzz",
-                "bury_new", "bury_reviews", "easy_days", "load_balance")
+                "easy_days", "load_balance")
 
     def _cfg_sig(self, cfg: dict) -> str:
         import json
