@@ -446,7 +446,7 @@ def _is_han(ch: str) -> bool:
 
 
 def word_span_at(text: str, pos: int) -> tuple[int, int]:
-    """光标处的一个「字/词」范围：中文取 1~2 个汉字，英文/数字取整词。
+    """光标处的一个「字/词」范围：中文只取 1 个汉字，英文/数字取整词。
 
     挖空默认只挖这么小一段，避免一下子把整句都挖掉；要更长的空可以拖选手柄。
     """
@@ -458,10 +458,7 @@ def word_span_at(text: str, pos: int) -> tuple[int, int]:
     if ch in "\r\n":
         return pos, pos
     if _is_han(ch):
-        end = pos
-        while end < n and _is_han(text[end]) and end < pos + 2:
-            end += 1
-        return pos, end
+        return pos, pos + 1
     if ch.isalnum() or ch == "_":
         a = pos
         while a > 0 and (text[a - 1].isalnum() or text[a - 1] == "_"):

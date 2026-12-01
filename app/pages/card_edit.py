@@ -10,12 +10,13 @@ import math
 import os
 import re
 import sys
+import time
 
 from PySide6.QtCore import Qt, QTimer, QEvent, QPoint, QPointF, QRectF, QSize
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
-                           QPainterPath, QPen, QPixmap, QShortcut, QTextImageFormat,
-                           QTextBlockFormat, QTextCharFormat, QTextCursor,
-                           QGuiApplication)
+                           QPainterPath, QPalette, QPen, QPixmap, QShortcut,
+                           QTextImageFormat, QTextBlockFormat, QTextCharFormat,
+                           QTextCursor, QGuiApplication)
 from PySide6.QtWidgets import (QColorDialog, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QPushButton, QTextEdit, QVBoxLayout, QWidget)
 
@@ -211,8 +212,11 @@ class _SelOverlay(QWidget):
             p.setBrush(QColor(self.CLOZE_LINE))
             for x, y, w, h in clozes:
                 p.drawRect(QRectF(x, y + h - 2.0, w, 2.0))
-        # 2) 划选：天蓝底色（不再画虚线框）
+        # 2) 划词：天蓝底色（不再画虚线框）
+        # 已经收进框里的范围 + 正在拖选的范围都画，手指划到哪就标到哪。
         rects = self._page._multi_rects()
+        if self._page.multi_mode:
+            rects = rects + self._page._selection_rects()
         if not rects:
             return
         p.setPen(Qt.NoPen)
@@ -289,6 +293,11 @@ class CardEditPage(Page):
         self.text.setStyleSheet(
             f"QTextEdit{{font-size:17px;line-height:170%;padding:8px 4px;"
             f"background:{W.T['panel']};border:none;border-radius:12px;}}")
+        # 选中底色统一成「划词」用的天蓝：和页面上画的标记同色，拖选时就是颜色标记
+        tp = self.text.palette()
+        tp.setColor(QPalette.Highlight, QColor(18, 165, 255, 90))
+        tp.setColor(QPalette.HighlightedText, QColor(W.T["ink"]))
+        self.text.setPalette(tp)
         W.shadow(self.text, radius=22, alpha=26, dy=0)
         self.text.textChanged.connect(lambda: self._preview_timer.start(250))
 
@@ -327,21 +336,36 @@ class CardEditPage(Page):
             self.body.setContentsMargins(0, 0, 0, 0)
             self.body.setSpacing(0)
 
-        # 划选的框线画在正文之上（透明、不吃鼠标）
+        # 划词的底色画在正文之上（透明、不吃鼠标）
         self._sel_overlay = _SelOverlay(self.text, self)
         self._sel_overlay.raise_()
-        # 长按只选中一个字/词（系统默认会一次选一大句），再用蓝色手柄扩选
+        # 长按只选中一个字/词（Qt 在中文里会把「一整句」当一个词，必须自己收回来），
+        # 再用蓝色手柄扩选。
+        self._lp_press = None
+        self._lp_auto = None          # 长按自动选中的那一个字/词
+        self._lp_guard = False        # 长按后短暂保护：把 Qt 扩出来的一大段收回去
+        self._lp_clamping = False
         self._lp_timer = QTimer(self)
         self._lp_timer.setSingleShot(True)
         self._lp_timer.timeout.connect(self._select_word_at_press)
-        self._lp_press = None
-        # 「挖空」并进系统浮动条（标准右键/长按菜单），不再自己浮一条挡住选区
+        self._lp_guard_timer = QTimer(self)
+        self._lp_guard_timer.setSingleShot(True)
+        self._lp_guard_timer.timeout.connect(self._end_lp_guard)
+        # 长按在 Qt 里可能晚于我们触发，再补两次收敛，保证落点是一个字/词
+        self._lp_reclamp = QTimer(self)
+        self._lp_reclamp.setSingleShot(True)
+        self._lp_reclamp.timeout.connect(self._select_word_at_press)
+        # 「挖空」并进浮动条：桌面用标准右键菜单；安卓用原生选中浮条（见 deploy 脚本）
         self.text.setContextMenuPolicy(Qt.CustomContextMenu)
         self.text.customContextMenuRequested.connect(self._text_menu)
         self.text.installEventFilter(self)
         self.text.viewport().installEventFilter(self)
+        self.text.selectionChanged.connect(self._on_selection_changed)
+        self.text.selectionChanged.connect(self._refresh_overlay)
         self.text.verticalScrollBar().valueChanged.connect(self._refresh_overlay)
         self.text.textChanged.connect(self._refresh_overlay)
+        # 安卓选中浮条里的「挖空」按钮 → 私有目录写命令 → 这里轮询执行
+        self._start_action_poll()
 
         # ---------------- 预览区 ----------------
         self.preview_area = QWidget()
@@ -434,7 +458,7 @@ class CardEditPage(Page):
         lay.setSpacing(2)
 
         for kind, tip, fn in [
-            ("multi", "划选：连续选中多处文字，统一加格式；再点一次退出", self._toggle_multi),
+            ("multi", "划词：手指划过文字即标出颜色，多处可累积；再点一次退出", self._toggle_multi),
             ("cloze", f"挖空（{F.FORMAT_SHORTCUTS['cloze']}）", self._fmt_cloze),
             ("line", "插入墨线 ---", self._fmt_inkline),
             ("bold", f"加粗（{F.FORMAT_SHORTCUTS['bold']}）", self._fmt_bold),
@@ -559,32 +583,104 @@ class CardEditPage(Page):
             if ev.type() == QEvent.MouseButtonPress:
                 if ev.button() == Qt.LeftButton:
                     self._lp_press = ev.position().toPoint()
-                    self._lp_timer.start(380)
+                    self._lp_auto = None
+                    self._lp_guard = True
+                    self._lp_guard_timer.start(1100)
+                    self._lp_timer.start(600)
             elif ev.type() == QEvent.MouseMove:
+                pos = ev.position().toPoint()
                 if (self._lp_press is not None
-                        and (ev.position().toPoint() - self._lp_press).manhattanLength() > 8):
+                        and (pos - self._lp_press).manhattanLength() > 8):
+                    # 用户主动拖了：不再自动收敛，交给拖选手柄/划词
                     self._lp_timer.stop()
+                    self._lp_reclamp.stop()
+                    self._lp_guard = False
+                    if self.multi_mode:
+                        self._drag_mark(pos)
             elif ev.type() == QEvent.MouseButtonRelease:
                 self._lp_timer.stop()
+                self._lp_reclamp.stop()
+                self._lp_guard = False
                 if self.multi_mode:
                     self._collect_multi()
             elif ev.type() == QEvent.Resize:
                 self._refresh_overlay()
         return super().eventFilter(obj, ev)
 
+    # ------------------------------------------------------------ 长按 = 一个字/词
+    def _pos_under(self, viewport_pos) -> int:
+        return self.text.cursorForPosition(viewport_pos).position()
+
     def _select_word_at_press(self):
         """长按：只选光标下的一个字/词，手柄再往外拖。"""
         pos = getattr(self, "_lp_press", None)
         if pos is None or self._mode != "edit":
             return
-        cur = self.text.cursorForPosition(pos)
-        a, b = F.word_span_at(self.text.document().toPlainText(), cur.position())
+        # 保护期结束后的补火不再强行改选区（用户可能已经在拖手柄了）
+        if not getattr(self, "_lp_guard", False) and self._lp_auto is not None:
+            return
+        # 保护期内反复收敛：Qt 的整句选区可能比我们晚出来
+        if getattr(self, "_lp_guard", False):
+            self._lp_reclamp.start(350)
+        a, b = F.word_span_at(self.text.document().toPlainText(),
+                              self._pos_under(pos))
         if b <= a:
+            return
+        cur = self.text.textCursor()
+        if cur.hasSelection() and (cur.selectionStart(), cur.selectionEnd()) == (a, b):
+            self._lp_auto = (a, b)
             return
         c = QTextCursor(self.text.document())
         c.setPosition(a)
         c.setPosition(b, QTextCursor.KeepAnchor)
         self.text.setTextCursor(c)
+        self._lp_auto = (a, b)
+
+    def _on_selection_changed(self):
+        """长按后 Qt 会把中文整句当成一个词选中：这里收回成一个字/词。
+
+        用户自己拖手柄扩选时（move>8 已关掉 guard）不再干预。
+        """
+        if not getattr(self, "_lp_guard", False) or self._lp_clamping:
+            return
+        pos = getattr(self, "_lp_press", None)
+        if pos is None:
+            return
+        cur = self.text.textCursor()
+        if not cur.hasSelection():
+            return
+        a, b = F.word_span_at(self.text.document().toPlainText(),
+                              self._pos_under(pos))
+        if b <= a:
+            return
+        s, e = cur.selectionStart(), cur.selectionEnd()
+        if (s, e) == (a, b) or (e - s) <= max(1, b - a):
+            return
+        self._lp_clamping = True
+        try:
+            c = QTextCursor(self.text.document())
+            c.setPosition(a)
+            c.setPosition(b, QTextCursor.KeepAnchor)
+            self.text.setTextCursor(c)
+            self._lp_auto = (a, b)
+        finally:
+            self._lp_clamping = False
+
+    def _end_lp_guard(self):
+        self._lp_guard = False
+
+    def _drag_mark(self, viewport_pos):
+        """划词：手指拖到哪，就把从按下的位置到这里的文字标成天蓝。"""
+        anchor = getattr(self, "_lp_press", None)
+        if anchor is None:
+            return
+        a = self._pos_under(anchor)
+        b = self._pos_under(viewport_pos)
+        c = QTextCursor(self.text.document())
+        c.setPosition(min(a, b))
+        c.setPosition(max(a, b), QTextCursor.KeepAnchor)
+        self.text.setTextCursor(c)
+        self._refresh_overlay()
 
     def _show_bottom(self, on: bool):
         """编辑模式下格式条常驻在可见区底部（参考图 2 / 图 4）。
@@ -773,9 +869,9 @@ class CardEditPage(Page):
             self._multi_future.clear()
             self._paint_multi()
             self._refresh_undo_btns()
-            self.app.toast("已退出划选")
+            self.app.toast("已退出划词")
         else:
-            self.app.toast("划选：拖选多处文字，再点格式")
+            self.app.toast("划词：手指划过文字即标色，再点格式")
         if self._mode == "edit":
             self.text.setFocus()
             self._show_bottom(True)
@@ -848,6 +944,13 @@ class CardEditPage(Page):
 
     def _multi_rects(self) -> list:
         return self._rects_for(self._multi_sel)
+
+    def _selection_rects(self) -> list:
+        """当前正在拖选的范围（划词时边拖边标色）。"""
+        cur = self.text.textCursor()
+        if not cur.hasSelection():
+            return []
+        return self._rects_for([(cur.selectionStart(), cur.selectionEnd())])
 
     def _cloze_ranges(self) -> list:
         """文档里所有挖空片段的字符范围。"""
@@ -1036,12 +1139,86 @@ class CardEditPage(Page):
 
     # ------------------------------------------------------------ 格式动作
     def _fmt_cloze(self):
-        """挖空：把所有划选的框一起挖掉，然后退出划选模式。"""
+        """挖空：把所有划词的框一起挖掉，然后退出划词模式。"""
         was_multi = self.multi_mode
         self._each_range(lambda ed: F.apply_cloze(ed, notify=None))
         if was_multi:
-            self._toggle_multi()          # 收起划选（清框、开关关掉）
-            self.app.toast("已挖空，已退出划选")
+            self._toggle_multi()          # 收起划词（清框、开关关掉）
+            self.app.toast("已挖空，已退出划词")
+
+    # ------------------------------------------------ 安卓浮条 → 挖空（脚本文桥）
+    @staticmethod
+    def _private_dirs() -> list[str]:
+        """安卓私有目录的候选路径：不同打包方式下 ANDROID_PRIVATE 指向不完全一致。"""
+        out = []
+        for key in ("ANDROID_PRIVATE", "ANDROID_APP_PATH"):
+            d = os.environ.get(key)
+            if d:
+                out.append(d)
+                out.append(os.path.dirname(d))
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out.append(here)
+        out.append(os.path.dirname(here))
+        try:
+            with open("/proc/self/cmdline", "rb") as f:
+                pkg = f.read().split(b"\x00")[0].decode("utf-8", "ignore").strip()
+            if pkg and "/" not in pkg:
+                out.append(f"/data/user/0/{pkg}/files")
+        except Exception:
+            pass
+        return [d for d in dict.fromkeys(out) if d]
+
+    def _start_action_poll(self):
+        """安卓：Qt 原生选中浮条里的「挖空」通过私有目录的命令文件传进来。"""
+        if not self._is_android():
+            return
+        if not hasattr(self, "_action_timer"):
+            self._action_timer = QTimer(self)
+            self._action_timer.setInterval(120)
+            self._action_timer.timeout.connect(self._poll_toolbar_action)
+        self._action_timer.start()
+
+    def _poll_toolbar_action(self):
+        for d in self._private_dirs():
+            p = os.path.join(d, "froglog_action.txt")
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    cmd = (f.read() or "").strip()
+            except Exception:
+                continue
+            if not cmd:
+                continue
+            try:
+                fresh = time.time() - os.path.getmtime(p) < 15
+            except OSError:
+                fresh = False
+            try:
+                open(p, "w", encoding="utf-8").close()        # 消费掉，避免重复执行
+            except Exception:
+                pass
+            if cmd == "cloze" and fresh:
+                self._fmt_cloze_toolbar()
+            return
+
+    def _fmt_cloze_toolbar(self):
+        """浮条「挖空」：长按只挖落点处的一个字/词，不再整句挖空。"""
+        text = self.text.document().toPlainText()
+        cur = self.text.textCursor()
+        pos = getattr(self, "_lp_press", None)
+        a0 = cur.selectionStart() if cur.hasSelection() else cur.position()
+        if pos is not None:
+            lp = self._pos_under(pos)
+            if not cur.hasSelection() or cur.selectionStart() <= lp <= cur.selectionEnd():
+                a0 = lp
+        a, b = F.word_span_at(text, a0)
+        if b <= a:
+            self.app.toast("这里没有可挖空的文字")
+            return
+        c = QTextCursor(self.text.document())
+        c.setPosition(a)
+        c.setPosition(b, QTextCursor.KeepAnchor)
+        self.text.setTextCursor(c)
+        self._fmt_cloze()
 
     # ------------------------------------------------------------ 系统浮动条
     def _text_menu(self, pos):

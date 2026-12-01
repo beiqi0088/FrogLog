@@ -375,12 +375,18 @@ ACTIVITY_STAGE_AFTER_SUPER = '''        FrogLogDiagApp.stage(this, "PythonActivi
 SYSTEM_BARS_JAVA = r'''package org.kivy.android;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsetsController;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 public final class FrogLogSystemBars {
     private FrogLogSystemBars() {}
@@ -476,6 +482,111 @@ public final class FrogLogSystemBars {
             decor.requestApplyInsets();
             imeHooked = true;
         } catch (Throwable ignored) {
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 长按选中浮条里的「挖空」
+    //
+    // 安卓上那条「剪切 / 复制 / 粘贴 / 全选」不是系统 ActionMode，而是 Qt 自己
+    // 画的 EditContextView（QtEditText → EditPopupMenu → EditContextView），
+    // 所以 Python 的 createStandardContextMenu / setCustomSelectionActionModeCallback
+    // 都加不进去。这里反射拿到那条浮条的 LinearLayout，往里加第 5 个按钮；
+    // 点一下把 "cloze" 写进私有目录，Python 端轮询后执行挖空。
+    // ------------------------------------------------------------------
+    private static final int CLOZE_ITEM_ID = 0x00C10E1A;
+    private static final String CLOZE_TEXT = "\u6316\u7a7a";   // 挖空
+    private static final WeakHashMap<View, Boolean> clozeHooked = new WeakHashMap<>();
+
+    private static void writeAction(Activity activity, String cmd) {
+        try {
+            java.io.FileOutputStream out =
+                    new java.io.FileOutputStream(
+                            new java.io.File(activity.getFilesDir(), "froglog_action.txt"), false);
+            out.write(cmd.getBytes("UTF-8"));
+            out.close();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static View findByClassName(View root, String name) {
+        if (root == null) return null;
+        if (root.getClass().getName().equals(name)) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View hit = findByClassName(group.getChildAt(i), name);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static void installClozeButton(final Activity activity) {
+        if (activity == null) return;
+        try {
+            View decor = activity.getWindow().getDecorView();
+            View edit = findByClassName(decor, "org.qtproject.qt.android.QtEditText");
+            if (edit == null) return;
+
+            java.lang.reflect.Field fm = edit.getClass().getDeclaredField("m_editPopupMenu");
+            fm.setAccessible(true);
+            final Object popup = fm.get(edit);
+            if (popup == null) return;
+
+            java.lang.reflect.Field fv = popup.getClass().getDeclaredField("m_view");
+            fv.setAccessible(true);
+            Object view = fv.get(popup);
+            if (!(view instanceof LinearLayout)) return;
+
+            final LinearLayout layout = (LinearLayout) view;
+            if (clozeHooked.containsKey(layout)) return;
+
+            Class<?> btnClass = Class.forName(
+                    "org.qtproject.qt.android.EditContextView$ContextButton");
+            // ContextButton 是非静态内部类：构造参数是 (外部 EditContextView, Context, int)
+            java.lang.reflect.Constructor<?> ctor = null;
+            for (java.lang.reflect.Constructor<?> c : btnClass.getDeclaredConstructors()) {
+                Class<?>[] ps = c.getParameterTypes();
+                if (ps.length == 3 && ps[1] == Context.class && ps[2] == int.class) {
+                    ctor = c;
+                    break;
+                }
+            }
+            if (ctor == null) return;
+            ctor.setAccessible(true);
+            // 先给一个合法字符串资源（复制），再覆盖成「挖空」
+            final Object btn = ctor.newInstance(view, activity, android.R.string.copy);
+            TextView tv = (TextView) btn;
+            tv.setText(CLOZE_TEXT);
+            tv.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    writeAction(activity, "cloze");
+                    try {
+                        java.lang.reflect.Method hide =
+                                popup.getClass().getDeclaredMethod("hide");
+                        hide.setAccessible(true);
+                        hide.invoke(popup);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            java.lang.reflect.Field fid = btnClass.getDeclaredField("m_buttonId");
+            fid.setAccessible(true);
+            fid.setInt(btn, CLOZE_ITEM_ID);
+            layout.addView(tv, tv.getLayoutParams());
+            try {
+                // 放进 m_buttons，EditContextView 量宽高时才会把它算进去
+                java.lang.reflect.Field fmap = view.getClass().getDeclaredField("m_buttons");
+                fmap.setAccessible(true);
+                Object map = fmap.get(view);
+                if (map instanceof Map) ((Map) map).put(CLOZE_ITEM_ID, btn);
+            } catch (Throwable ignored) {
+            }
+            clozeHooked.put(layout, Boolean.TRUE);
+        } catch (Throwable ignored) {
+            // Qt 版本改动导致反射失败时静默放弃：底部工具条的「挖空」仍然可用
         }
     }
 
@@ -612,6 +723,7 @@ public final class FrogLogSystemBars {
                     }
                     syncCommandFromFile(activity);
                     syncImeInset(activity);
+                    installClozeButton(activity);
                 } catch (Throwable ignored) {
                 } finally {
                     handler.postDelayed(this, 300L);
