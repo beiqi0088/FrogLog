@@ -135,7 +135,10 @@ class ReviewMenu(QFrame):
     def popup_at(self, anchor: QWidget):
         self.adjustSize()
         g = anchor.mapToGlobal(QPoint(0, 0))
-        x = g.x() + anchor.width() - self.width()
+        # 水平居中于页面（不再跟锚点右对齐），垂直仍贴在锚点上方
+        host = anchor.window()
+        origin = host.mapToGlobal(QPoint(0, 0))
+        x = origin.x() + (host.width() - self.width()) // 2
         y = g.y() - self.height() - 6
         self.move(max(8, x), max(8, y))
         self.show()
