@@ -124,7 +124,28 @@ class PlanPage(Page):
         self.host_lay.addWidget(spacer)
         self.records = RecordsPanel(self)
         self.host_lay.addWidget(self.records)
-        self.records.build()
+        # 最近 7 天 / 活跃格 / 准确率在首屏之外：延后一帧再建，切页不卡
+        self._records_pending = QTimer.singleShot(0, self._build_records)
+
+    def _build_records(self):
+        rec = getattr(self, "records", None)
+        if rec is not None and not getattr(rec, "_built", False):
+            rec.build()
+            rec._built = True
+
+    def on_show(self):
+        """复用缓存页时：数据没变就只刷计时，不重建整页（切页更跟手）。"""
+        stamp = (len(self.store.checkins),
+                 self.store.quest.get("status"),
+                 int(self.store.quest.get("finished_at") or 0),
+                 self.store.frogs_eaten())
+        if getattr(self, "_shown_stamp", None) == stamp:
+            self.refresh_quest(False)
+            self._sync_thin()
+            self._sync_content_width()
+            return
+        self._shown_stamp = stamp
+        super().on_show()
 
     def refresh_quest(self, full: bool = False):
         panel = getattr(self, "panel", None)

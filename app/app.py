@@ -551,12 +551,26 @@ class MainWindow(QMainWindow):
                 pass
             self._review_page = None
 
+    def _clear_page_cache(self):
+        """主题变了：缓存页里都是旧配色，直接丢掉，下次进来重建。"""
+        cache = getattr(self, "_page_cache", None)
+        if not cache:
+            return
+        cur = self.stack.currentWidget()
+        for page in list(cache.values()):
+            if page is cur:
+                continue
+            self.stack.removeWidget(page)
+            page.deleteLater()
+        cache.clear()
+
     def set_theme(self, tid: str):
         self.store.settings["theme"] = tid
         self.store.settings["dark"] = theme.theme_is_dark(tid)
         self.store.save()
         self.apply_theme()
         self._drop_review_cache()
+        self._clear_page_cache()
         cur = self.stack.currentWidget()
         if cur and hasattr(cur, "build"):
             cur.build()
@@ -566,6 +580,7 @@ class MainWindow(QMainWindow):
         self.store.save()
         self.apply_theme()
         self._drop_review_cache()
+        self._clear_page_cache()
         cur = self.stack.currentWidget()
         if cur and hasattr(cur, "build"):
             cur.build()
@@ -644,14 +659,27 @@ class MainWindow(QMainWindow):
                 self.stack.addWidget(page)
             self.stack.setCurrentWidget(page)
         else:
-            page = self._make(key, **kw)
-            if page is None:
-                return
-            self.stack.addWidget(page)
+            # 底部主 tab 页面缓存：来回切换不再重建整页（构建 + 首次排版最耗时）
+            cache = getattr(self, "_page_cache", None)
+            if cache is None:
+                cache = self._page_cache = {}
+            page = cache.get(key) if key in self.nav_buttons else None
+            fresh = page is None
+            if fresh:
+                page = self._make(key, **kw)
+                if page is None:
+                    return
+                if key in self.nav_buttons:
+                    cache[key] = page
+            if self.stack.indexOf(page) < 0:
+                self.stack.addWidget(page)
             self.stack.setCurrentWidget(page)
             if old is not None and old is not page and old is not self._review_page:
-                self.stack.removeWidget(old)
-                old.deleteLater()
+                if old in cache.values():
+                    pass                      # 缓存页保留，不能销毁
+                else:
+                    self.stack.removeWidget(old)
+                    old.deleteLater()
         if hasattr(page, "on_show"):
             page.on_show()
         # 安卓没有滚轮：页面里的 QScrollArea 必须装 QScroller 才能手指拖动
