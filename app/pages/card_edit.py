@@ -575,6 +575,9 @@ class CardEditPage(Page):
         else:
             # 编辑态格式条常驻：不依赖正文焦点，键盘弹出/收起的瞬间也不会消失。
             self._show_bottom(True)
+            # 键盘收起后页面高度会变，补一次排版，卡片高度才不会被旧值压矮
+            QTimer.singleShot(0, self._place_bottom_bar)
+            QTimer.singleShot(120, self._place_bottom_bar)
 
     # ------------------------------------------------------------ 划选 / 事件
     def eventFilter(self, obj, ev):
@@ -804,13 +807,13 @@ class CardEditPage(Page):
         self._placing_bottom = True
         try:
             h = bar.height()
-            gap = 8
+            gap = 5
             # 输入法自带的工具条（表情/剪贴板那一行）不一定算进 ime insets，
             # 只贴键盘上沿会正好被它盖住。这里再额外抬高一段，让格式条完整可见；
             # 正文也随之下边距变大、缩短，给格式条留出位置。
             toolbar_lift = 56 if self._is_android() else 0
             # 键盘收起：格式条离页面底 12px，编辑卡片撑满上方空间，不留大片空白。
-            top = self.height() - h - 12
+            top = self.height() - h - 8
             try:
                 kb_h, kb_top = self._ime_geometry()
                 if kb_h > 0:
@@ -820,7 +823,7 @@ class CardEditPage(Page):
                     top = kb_top - h - gap - toolbar_lift
             except Exception:
                 pass
-            top = max(8, min(top, self.height() - h - 12))
+            top = max(8, min(top, self.height() - h - 8))
 
             # 编辑卡片底边 = 格式条顶边 - 8px。这个布局中卡片底边正好
             # 等于页面高度减去 edit_area 的下边距，因此键盘弹出时同步缩短卡片。
