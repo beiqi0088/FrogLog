@@ -1344,10 +1344,13 @@ class NavButton(QPushButton):
                     QPointF(c.x() + math.cos(a) * 6.3, c.y() + math.sin(a) * 6.3),
                     QPointF(c.x() + math.cos(a) * 8.4, c.y() + math.sin(a) * 8.4))
         elif key == "library":
-            # 单张卡片 + 顶部一条横线
-            p.drawRoundedRect(QRectF(r.left() + 2.5, r.top() + 1.5, 13.0, 15.5), 3.0, 3.0)
-            p.drawLine(QPointF(r.left() + 5.6, r.top() + 5.6),
-                       QPointF(r.left() + 12.4, r.top() + 5.6))
+            # 单张卡片 + 顶部一条横线（按 24px 画布等比居中）
+            w, h = r.width(), r.height()
+            p.drawRoundedRect(
+                QRectF(r.left() + w * 0.23, r.top() + h * 0.17, w * 0.54, h * 0.66),
+                3.0, 3.0)
+            p.drawLine(QPointF(r.left() + w * 0.36, r.top() + h * 0.36),
+                       QPointF(r.left() + w * 0.64, r.top() + h * 0.36))
         elif key == "plan":
             # 征途：折页地图（外轮廓一圈 + 两道折痕）
             def _p(fx, fy):
@@ -1359,11 +1362,12 @@ class NavButton(QPushButton):
             p.drawLine(_p(0.36, 0.14), _p(0.36, 0.74))
             p.drawLine(_p(0.64, 0.26), _p(0.64, 0.86))
         elif key == "insights":
-            # 柱状图
-            base = r.top() + 16
-            for i, hh in enumerate((5.5, 9.5, 13.5)):
-                x = r.left() + 3.5 + i * 5.5
-                p.drawLine(QPointF(x, base), QPointF(x, base - hh))
+            # 柱状图：三根柱按画布居中排布
+            w, h = r.width(), r.height()
+            base = r.top() + h * 0.80
+            for fx, fh in ((0.33, 0.30), (0.50, 0.52), (0.67, 0.72)):
+                x = r.left() + w * fx
+                p.drawLine(QPointF(x, base), QPointF(x, base - h * fh))
 
 class Bar(QProgressBar):
     """细进度条（QProgressBar 样式化，自动跟随宽度）。"""
