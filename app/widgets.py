@@ -1363,7 +1363,7 @@ class Sheet(QWidget):
 
         lab = QLabel(title)
         lab.setStyleSheet(
-            f"background:transparent;font-family:'KaiTi';font-size:17px;"
+            f"background:transparent;font-size:17px;"
             f"font-weight:700;color:{T['ink']};")
         pl.addWidget(lab)
         if parent_hint:

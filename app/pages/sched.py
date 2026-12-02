@@ -375,7 +375,7 @@ class SchedPage(Page):
         v.setSpacing(1)
         t = QLabel(title)
         t.setStyleSheet(
-            f"background:transparent;font-family:'KaiTi';font-size:14px;"
+            f"background:transparent;font-size:14px;"
             f"font-weight:700;color:{W.T['ink']};")
         v.addWidget(t)
         if hint:

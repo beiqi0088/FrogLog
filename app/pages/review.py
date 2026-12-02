@@ -13,6 +13,7 @@ import widgets as W
 import card_render as CR
 import formatting as F
 import fsrs as FS
+import theme
 from core import now_ms
 from pages.library import OneLineLabel
 
@@ -546,7 +547,7 @@ class MaskModeButton(QPushButton):
             p.drawLine(QPointF(18.8, 11.6), QPointF(18.8, 19.8))
             p.drawLine(QPointF(18.8, 19.8), QPointF(22.4, 19.8))
         else:
-            f = QFont("Microsoft YaHei UI")
+            f = QFont(theme.FONT)
             f.setPixelSize(7)
             f.setBold(True)
             p.setFont(f)

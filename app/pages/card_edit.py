@@ -98,7 +98,7 @@ def _bar_icon(kind: str, color: str | None = None) -> QIcon:
     p.setBrush(Qt.NoBrush)
 
     def text(t, px=12, bold=True):
-        f = QFont("Microsoft YaHei UI")
+        f = QFont(theme.FONT)
         f.setPixelSize(px)
         f.setBold(bold)
         p.setFont(f)

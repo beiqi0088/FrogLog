@@ -6,7 +6,6 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
 from app import MainWindow
@@ -43,8 +42,7 @@ def main():
     app = QApplication(sys.argv)
     _mark("QApplication 创建完成")
     apply_identity(app)
-    # 安卓没有雅黑，交给系统默认的 Noto Sans CJK
-    app.setFont(QFont("Noto Sans CJK SC" if ANDROID else "Microsoft YaHei UI", 9))
+    # 字体统一在 MainWindow.apply_theme() 里按主题和平台解析，这里不再写死字体
     _mark("创建主窗口")
     win = MainWindow()
     _mark("主窗口创建完成，准备显示")
