@@ -239,7 +239,7 @@ class MainWindow(QMainWindow):
         self._review_page = None
         self.deck_scroll: dict = {}      # 卡包浏览列表的滚动位置（按 卡包/档位/卡组 记）
         self.deck_selection = {}
-        self.search_recent: list[str] = []   # 搜索页的最近关键词（本次运行内保留）
+        self.search_recent: list[str] = []   # 搜索页最近关键词（进程内缓存，同时写入 settings）
         self.search_kind = "card"            # 搜索页当前标签：卡包 / 卡组 / 卡片
         self.library_domain = None
         self.lan_server = None
