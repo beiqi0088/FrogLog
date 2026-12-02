@@ -728,7 +728,6 @@ class LibraryPage(Page):
     def __init__(self, app, domain: str | None = None, round_id: str | None = None):
         self.domain = domain or getattr(app, "library_domain", None) or app.store.domains[0]["id"]
         self.round_id = round_id
-        self.query = ""
         self._rows = []
         self._drag = None
         self._indicator = None
@@ -758,13 +757,10 @@ class LibraryPage(Page):
         if not rnd:
             self.add(self._domain_bar())
 
-        # 搜索（当前层）
-        search = QLineEdit()
-        search.setPlaceholderText("搜索圆桌、文件或卡片")
-        search.addAction(self._search_icon(), QLineEdit.LeadingPosition)
-        search.setText(self.query)
-        search.textChanged.connect(self._on_search)
-        self.add(search)
+        # 搜索入口：不在本页过滤，点一下进入独立的搜索页
+        entry = W.SearchEntry()
+        entry.clicked.connect(self._open_search)
+        self.add(entry)
 
         self.list_host = QWidget()
         self.list_lay = QVBoxLayout(self.list_host)
@@ -774,22 +770,9 @@ class LibraryPage(Page):
         self._render_list()
         self.stretch()
 
-    @staticmethod
-    def _search_icon():
-        from PySide6.QtCore import QRectF, QPointF
-        from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-        pm = QPixmap(32, 32)
-        pm.setDevicePixelRatio(2)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        pen = QPen(QColor(W.T["ink3"]), 1.7, Qt.SolidLine, Qt.RoundCap)
-        p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QPointF(7.2, 7.2), 4.6, 4.6)
-        p.drawLine(QPointF(10.7, 10.7), QPointF(13.6, 13.6))
-        p.end()
-        return QIcon(pm)
+    def _open_search(self):
+        """进入独立搜索页（空关键词 = 展示搜索首页 / 最近搜索）。"""
+        self.app.show_page("search", query="")
 
     def _actions_group(self, with_manage: bool):
         """右上角只留一个细线加号：新建 / 管理知识域都收进它的菜单里。"""
@@ -876,90 +859,23 @@ class LibraryPage(Page):
         self.build()
 
     # ---------------- 列表 ----------------
-    def _on_search(self, text: str):
-        self.query = text
-        self._render_list()
-
-    @staticmethod
-    def _parse_search(q: str):
-        """支持 tag:xxx / is:new|due|suspended|learning|practice / deck:名称。"""
-        text, tags, states, deck_name = [], [], [], None
-        for tok in (q or "").split():
-            low = tok.lower()
-            if low.startswith("tag:") and len(tok) > 4:
-                tags.append(tok[4:].lower())
-            elif low.startswith("is:") and len(tok) > 3:
-                states.append(low[3:])
-            elif low.startswith("deck:") and len(tok) > 5:
-                deck_name = tok[5:].lower()
-            else:
-                text.append(tok)
-        return " ".join(text).lower(), tags, states, deck_name
-
-    def _card_matches(self, c: dict, tags, states) -> bool:
-        import time as _t
-        if tags:
-            have = {str(t).lower() for t in (c.get("tags") or [])}
-            if not all(t in have for t in tags):
-                return False
-        now = int(_t.time() * 1000)
-        for st in states:
-            if st == "new" and int(c.get("reps") or 0) != 0:
-                return False
-            if st == "due" and not (c.get("due", 0) <= now
-                                    and not c.get("suspended")
-                                    and int(c.get("buried_until") or 0) <= now):
-                return False
-            if st == "suspended" and not c.get("suspended"):
-                return False
-            if st == "learning" and c.get("state") not in ("learning", "relearning"):
-                return False
-            if st == "practice" and not c.get("practice"):
-                return False
-        return True
-
     def _render_list(self):
         W.clear_layout(self.list_lay)
         s = self.store
-        q = (self.query or "").strip().lower()
-        text_q, tag_f, state_f, deck_f = self._parse_search(q)
 
         rounds = s.rounds_in(self.domain, self.round_id)
         decks = [d for d in s.decks_in(self.domain, self.round_id)
                  if not d.get("archived")]
-        if q:
-            rounds = [r for r in rounds if not text_q or text_q in r["name"].lower()]
-            kept = []
-            for d in decks:
-                if deck_f and deck_f not in d["name"].lower():
-                    continue
-                if text_q and text_q not in d["name"].lower():
-                    cards = [c for c in s.cards_of(d["id"])
-                             if text_q in (c.get("q") or "").lower()]
-                else:
-                    cards = s.cards_of(d["id"])
-                if tag_f or state_f:
-                    cards = [c for c in cards if self._card_matches(c, tag_f, state_f)]
-                    if not cards:
-                        continue
-                elif text_q and text_q not in d["name"].lower() and not cards:
-                    continue
-                kept.append(d)
-            decks = kept
 
         # 顺序：保存的自定义顺序优先；圆桌永远排在卡包上面
-        if not q:
-            r_ids = [r["id"] for r in rounds]
-            d_ids = [d["id"] for d in decks]
-            r_ids = s.ordered_ids("round", self.domain, self.round_id, r_ids)
-            d_ids = s.ordered_ids("deck", self.domain, self.round_id, d_ids)
-            by_r = {r["id"]: r for r in rounds}
-            by_d = {d["id"]: d for d in decks}
-            rounds = [by_r[i] for i in r_ids]
-            decks = [by_d[i] for i in d_ids]
-        else:
-            rounds = sorted(rounds, key=lambda r: r.get("created", 0))
-            decks = sorted(decks, key=lambda d: d.get("created", 0))
+        r_ids = [r["id"] for r in rounds]
+        d_ids = [d["id"] for d in decks]
+        r_ids = s.ordered_ids("round", self.domain, self.round_id, r_ids)
+        d_ids = s.ordered_ids("deck", self.domain, self.round_id, d_ids)
+        by_r = {r["id"]: r for r in rounds}
+        by_d = {d["id"]: d for d in decks}
+        rounds = [by_r[i] for i in r_ids]
+        decks = [by_d[i] for i in d_ids]
 
         self._rows = []
 
@@ -989,10 +905,10 @@ class LibraryPage(Page):
         if not rounds and not decks:
             box = W.Card(flat=True)
             box.body.setContentsMargins(18, 26, 18, 26)
-            t = QLabel("这里还是空的" if not q else "没有匹配项")
+            t = QLabel("这里还是空的")
             t.setAlignment(Qt.AlignCenter)
             t.setStyleSheet("font-size:14px;font-weight:600;")
-            tip = QLabel("点右上角 ＋ 新建圆桌或卡包" if not q else "换个关键词试试")
+            tip = QLabel("点右上角 ＋ 新建圆桌或卡包")
             tip.setObjectName("sub")
             tip.setAlignment(Qt.AlignCenter)
             box.body.addWidget(t)

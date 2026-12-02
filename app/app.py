@@ -30,6 +30,7 @@ from pages.card_edit import CardEditPage
 from pages.sched import SchedPage
 from pages.stats import StatsPage
 from pages.library import LibraryPage, DeckPage
+from pages.search import SearchPage
 from pages.review import ReviewPage
 from pages.plan import PlanPage
 from pages.insights import InsightsPage
@@ -196,7 +197,7 @@ def resolve_family() -> str:
 
 MAIN_TABS = [("today", "今日"), ("library", "记忆"), ("plan", "征途"),
              ("insights", "战果")]
-NO_NAV = {"review", "settings", "appearance", "memo", "split", "templates", "deck", "groups", "sync", "archive", "cards", "card_edit", "sched", "stats", "backup", "frog_records", "medals", "trash", "monsters"}
+NO_NAV = {"review", "settings", "appearance", "memo", "split", "templates", "deck", "groups", "sync", "archive", "cards", "card_edit", "sched", "stats", "backup", "frog_records", "medals", "trash", "monsters", "search"}
 
 
 class BgLayer(QWidget):
@@ -238,6 +239,7 @@ class MainWindow(QMainWindow):
         self._review_page = None
         self.deck_scroll: dict = {}      # 卡包浏览列表的滚动位置（按 卡包/档位/卡组 记）
         self.deck_selection = {}
+        self.search_recent: list[str] = []   # 搜索页的最近关键词（本次运行内保留）
         self.library_domain = None
         self.lan_server = None
         self._history: list[tuple[str, dict]] = []
@@ -780,6 +782,9 @@ class MainWindow(QMainWindow):
             return TodayPage(self)
         if key == "library":
             return LibraryPage(self, kw.get("domain"), kw.get("round_id"))
+        if key == "search":
+            return SearchPage(self, kw.get("domain"), kw.get("round_id"),
+                              kw.get("query", ""))
         if key == "monsters":
             from pages.monsters import MonstersPage
             page = MonstersPage(self)

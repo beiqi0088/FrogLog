@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import (Qt, QRectF, QPointF, Signal, QEvent, QTimer, QObject,
-                            QPropertyAnimation, Property, QEasingCurve, QSize)
-from PySide6.QtGui import (QGuiApplication, QColor, QPainter, QPen, QBrush, QFont,
-                           QPainterPath, QLinearGradient, QFontMetrics, QPixmap, QPolygonF,
-                           QScrollEvent)
+from PySide6.QtCore import (Qt, QRectF, QPoint, QPointF, Signal, QEvent, QTimer,
+                            QObject, QPropertyAnimation, Property, QEasingCurve,
+                            QSize)
+from PySide6.QtGui import (QGuiApplication, QColor, QIcon, QPainter, QPen, QBrush,
+                           QFont, QPainterPath, QLinearGradient, QFontMetrics,
+                           QPixmap, QPolygonF, QScrollEvent)
 from PySide6.QtWidgets import (QFrame, QLabel, QWidget, QVBoxLayout, QHBoxLayout,
                                QPushButton, QSizePolicy, QGraphicsDropShadowEffect, QLineEdit,
                                QProgressBar, QScrollArea, QScrollBar, QScroller,
@@ -160,38 +161,83 @@ class ThinBar(QScrollBar):
         super().leaveEvent(e)
 
 
-class _ViewportPin(QObject):
-    """把 QScrollArea 的视口钉死在原位。
+class _BouncePin(QObject):
+    """最后一道保险：把视口 / 内容钉回滚动条对应的位置。
 
-    Qt 源码里 QAbstractScrollArea 是靠 `viewport()->move(...)` 来实现边缘回弹的
-    （qabstractscrollarea.cpp: QEvent::Scroll 分支）。部分 Android 设备上
-    QScroller 的 OvershootPolicy 并不生效，拖到顶/底时视口会被拖出去再弹回来，
-    这就是反复出现的“回弹”。这里不依赖任何策略：视口只要离开原位就立刻复位，
-    从根上让回弹不可能出现。
+    _OvershootGuard 拦的是 QScrollEvent；但 QScroller 的某些平台实现会绕开
+    事件，直接把 QScrollArea 的 viewport 移出去再弹回来（这就是“回弹”）。
+    这里不猜它走哪条路径，也不开定时器（33ms 轮询会让滑动发涩）：
+
+      1. 视口一收到 Move / Paint，就检查是否离开原位，离开就立刻 move 回去；
+      2. 内容控件的位置永远应该等于 (-h, -v)，不一致就拉回；
+      3. 正常滚动时这两个条件本来就不成立，所以只是两次整数比较，没有额外开销。
+
+    在 Paint 前再查一次，保证回弹位移连一帧都画不出来。
     """
 
-    def __init__(self, vp):
-        super().__init__(vp)
-        self._vp = vp
-        self._home = vp.pos()
+    def __init__(self, area: QScrollArea):
+        super().__init__(area)
+        self._area = area
+        self._vp = area.viewport()
+        if self._vp is None:
+            return
+        self._home = self._vp.pos()
+        self._content = None
         self._busy = False
-        vp.installEventFilter(self)
-        # 兜底定时器：哪怕 Move 事件没被触发，每帧也强制拉回
-        self._tick = QTimer(self)
-        self._tick.timeout.connect(self._pin)
-        self._tick.start(33)
+        self._vp.installEventFilter(self)
+        self._sync_content()          # 挂上当前内容控件（没有就等下次）
 
-    def _pin(self):
-        if self._vp.pos() != self._home and not self._busy:
-            self._busy = True
-            try:
-                self._vp.move(self._home)
-            finally:
-                self._busy = False
+    # ---------- 视口 ----------
+    def _sync_viewport(self):
+        if self._busy:
+            return
+        try:
+            if self._vp.pos() != self._home:
+                self._busy = True
+                try:
+                    self._vp.move(self._home)
+                finally:
+                    self._busy = False
+        except RuntimeError:
+            pass
+
+    # ---------- 内容 ----------
+    def _sync_content(self):
+        try:
+            w = self._area.widget()
+        except RuntimeError:
+            return
+        if w is not self._content:
+            if self._content is not None:
+                try:
+                    self._content.removeEventFilter(self)
+                except RuntimeError:
+                    pass
+            self._content = w
+            if w is not None:
+                w.installEventFilter(self)
+        if w is None or self._busy:
+            return
+        try:
+            target = QPoint(-self._area.horizontalScrollBar().value(),
+                            -self._area.verticalScrollBar().value())
+            if w.pos() != target:
+                self._busy = True
+                try:
+                    w.move(target)
+                finally:
+                    self._busy = False
+        except RuntimeError:
+            pass
 
     def eventFilter(self, obj, ev):
-        if obj is self._vp and ev.type() == QEvent.Type.Move:
-            self._pin()
+        t = ev.type()
+        if obj is self._vp:
+            if t == QEvent.Type.Move or t == QEvent.Type.Paint:
+                self._sync_viewport()
+        elif obj is self._content:
+            if t == QEvent.Type.Move or t == QEvent.Type.Paint:
+                self._sync_content()
         return False
 
 
@@ -248,8 +294,10 @@ def enable_touch_scroll(area: QScrollArea) -> None:
         return
     vp.setProperty("froglogTouchScroll", True)
     QScroller.grabGesture(vp, QScroller.ScrollerGestureType.TouchGesture)
-    # 只保留轻量的越界限幅守卫（无定时器、无边缘 stop），避免旧实现的卡顿源
+    # 双保险：先拦 QScrollEvent（正常路径），再钉视口/内容（QScroller 绕开事件时）。
+    # 两者都不开定时器，不参与逐帧轮询，不会像旧实现那样把滑动拖涩。
     _PINS.append(_OvershootGuard(area))
+    _PINS.append(_BouncePin(area))
 
     scroller = QScroller.scroller(vp)
     props = scroller.scrollerProperties()
@@ -347,6 +395,52 @@ class ClickFrame(QFrame):
                 self.setAttribute(Qt.WA_UnderMouse, False)
                 self.update()
         super().mouseMoveEvent(e)
+
+
+class SearchEntry(ClickFrame):
+    """长得像输入框的搜索入口：点一下进入独立的搜索页。
+
+    不在原地直接编辑，是为了让记忆页的列表始终完整可滚动；搜索页负责
+    输入、历史、分组结果，返回后原页面状态不变。
+    """
+
+    def __init__(self, placeholder: str = "搜索圆桌、文件或卡片", parent=None):
+        super().__init__(parent)
+        self.setObjectName("searchEntry")
+        self.setFixedHeight(44)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setStyleSheet(
+            f"QFrame#searchEntry{{background:{T['panel']};"
+            f"border:1px solid {T['line']};border-radius:14px;}}"
+            f"QFrame#searchEntry:hover{{border:1px solid {T['brand']};}}")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(13, 0, 13, 0)
+        lay.setSpacing(9)
+
+        icon = QLabel()
+        icon.setPixmap(search_icon().pixmap(18, 18))
+        icon.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        lay.addWidget(icon, 0, Qt.AlignVCenter)
+
+        hint = QLabel(placeholder)
+        hint.setStyleSheet(f"color:{T['ink3']};font-size:14.5px;")
+        hint.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        lay.addWidget(hint, 1)
+
+
+def search_icon() -> QIcon:
+    """放大镜图标：搜索入口和搜索页输入框共用，颜色跟随主题。"""
+    pm = QPixmap(32, 32)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(T["ink3"]), 1.7, Qt.SolidLine, Qt.RoundCap))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QPointF(7.2, 7.2), 4.6, 4.6)
+    p.drawLine(QPointF(10.7, 10.7), QPointF(13.6, 13.6))
+    p.end()
+    return QIcon(pm)
 
 
 class ListRow(ClickFrame):
@@ -569,6 +663,9 @@ class ElideLabel(QLabel):
         self._full = text or ""
         self.updateGeometry()
         self._apply()
+
+    def fullText(self) -> str:
+        return self._full
 
     def sizeHint(self):
         return QFontMetrics(self.font()).size(Qt.TextSingleLine, self._full)
