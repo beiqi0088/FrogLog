@@ -59,7 +59,7 @@ def _month_cells(reviews):
                                 for d in range(1, ndays + 1)]
     while len(cells) % 7:
         cells.append(None)
-    return y, m, cells, now.tm_mday
+    return y, m, cells
 
 
 def activity_row(store, reviews) -> QWidget:
@@ -75,11 +75,11 @@ def activity_row(store, reviews) -> QWidget:
     lh = QWidget()
     lhl = QHBoxLayout(lh)
     lhl.setContentsMargins(0, 0, 0, 0)
-    _y, month, cells, today = _month_cells(reviews)
+    _y, month, cells = _month_cells(reviews)
     lhl.addWidget(label(f"{month} 月活跃", "h3"), 1)
     lhl.addWidget(label("连续 %d 天" % _streak_days(reviews), "sub"))
     left.body.addWidget(lh)
-    left.body.addWidget(W.MonthHeat(cells, today=today), 1)
+    left.body.addWidget(W.MonthHeat(cells), 1)
     rl.addWidget(left, 7)
 
     right = W.Card()

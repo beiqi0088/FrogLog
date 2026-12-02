@@ -756,11 +756,9 @@ class CardEditPage(Page):
         H = self.height()
         dpr = self.devicePixelRatioF() or 1.0
         raw_h, raw_y = 0.0, 0.0
-        kb_visible = False
         try:
             im = QGuiApplication.inputMethod()
             if im is not None:
-                kb_visible = bool(im.isVisible())
                 kb = im.keyboardRectangle()
                 if kb is not None and kb.height() > 0:
                     raw_h, raw_y = float(kb.height()), float(kb.y())
@@ -768,10 +766,6 @@ class CardEditPage(Page):
             pass
         if raw_h <= 0:
             raw_h = float(self._read_ime_px())
-        # 兜底：Qt/安卓上报的高度为 0，但输入法明确可见 → 用经验高度估算，
-        # 保证格式条至少露在键盘上方，不至于整根被键盘盖住。
-        if raw_h <= 0 and kb_visible:
-            raw_h = float(H) * 0.45
         if raw_h <= 0:
             return 0, None
         # 不同平台/版本报物理像素或逻辑像素，取落在合理区间（屏高 15%~70%）的那个

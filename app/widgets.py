@@ -1657,11 +1657,10 @@ class MonthHeat(QWidget):
 
     WEEK = "一二三四五六日"
 
-    def __init__(self, cells: list, today: int | None = None, parent=None):
+    def __init__(self, cells: list, parent=None):
         super().__init__(parent)
         # cells: None 或 (日号, 当天次数)，长度补齐到 7 的倍数
         self.cells = list(cells)
-        self.today = today
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumHeight(160)
 
@@ -1699,7 +1698,7 @@ class MonthHeat(QWidget):
         for i, item in enumerate(self.cells):
             if not item:
                 continue
-            day, count = item
+            _day, count = item
             r, c = divmod(i, cols)
             x = x0 + c * (cell + gap)
             y = y0 + r * (cell + gap)
@@ -1709,13 +1708,6 @@ class MonthHeat(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(bg)
             p.drawRoundedRect(QRectF(x, y, cell, cell), 4, 4)
-
-            is_today = day == self.today
-            if is_today:
-                p.setBrush(Qt.NoBrush)
-                p.setPen(QPen(QColor("#FFFFFF" if a > 0.5 else T["brand"]), 1.8))
-                p.drawRoundedRect(QRectF(x + 0.9, y + 0.9, cell - 1.8, cell - 1.8),
-                                  3.2, 3.2)
 
 
 class Radar(QWidget):
