@@ -1716,7 +1716,7 @@ class DeckPage(Page):
         head_holder = QWidget()
         self._head_holder = head_holder
         self.top_lay = QVBoxLayout(head_holder)
-        self.top_lay.setContentsMargins(0, 0, 0, 8)
+        self.top_lay.setContentsMargins(0, 0, 0, 0)
         self.top_lay.setSpacing(0)
 
         imp = W.Chip("导入")
@@ -1742,7 +1742,9 @@ class DeckPage(Page):
         content = QWidget()
         self._head_content = content
         self.body = QVBoxLayout(content)
-        self.body.setContentsMargins(20, 14, 20, 0)
+        # 右侧多留 6px：下方列表为滚动条预留了同样的宽度，这样概览卡、
+        # 「卡组」标题和列表卡片的右缘能落在同一条竖线上。
+        self.body.setContentsMargins(20, 14, 26, 0)
         self.body.setSpacing(12)
         self.top_lay.addWidget(content)
 
@@ -1859,8 +1861,9 @@ class DeckPage(Page):
             new_group.clicked.connect(self._new_group)
             row = self.section("卡组", new_group)
             # 这一行直接挂在顶栏容器上（没有正文默认的 20px 边距），单独补两侧间距，
-            # 让「卡组」标题和加号跟下方卡片对齐，不再贴到屏幕边缘。
-            row.layout().setContentsMargins(20, 12, 20, 8)
+            # 让「卡组」标题和加号跟下方卡片对齐。右边多留 6px 给滚动条，
+            # 这样 + 和卡片右缘在同一条竖线上；底部不再留白，交给列表的顶部间距。
+            row.layout().setContentsMargins(20, 12, 26, 0)
         elif self.mode == "browse":
             self.body = self.top_lay
             self._browse_controls()
@@ -1875,7 +1878,7 @@ class DeckPage(Page):
         self.list_content.setObjectName("listBody")
         self.list_content.setStyleSheet("QWidget#listBody{background:transparent;}")
         self.list_lay = QVBoxLayout(self.list_content)
-        self.list_lay.setContentsMargins(0, 8, 6, 0)
+        self.list_lay.setContentsMargins(0, 12, 6, 0)
         self.list_lay.setSpacing(14)
         self.list_lay.setAlignment(Qt.AlignTop)
 
@@ -2026,7 +2029,8 @@ class DeckPage(Page):
         cl = QHBoxLayout(ctrl)
         # 这一行挂在没有正文边距的顶栏容器上，单独补两侧间距，
         # 让「列表/网格」和右侧操作与下方卡片左右对齐，不贴屏幕边缘。
-        cl.setContentsMargins(20, 6, 20, 10)
+        # 上下各留 12px（列表顶部也是 12px），不再一边贴卡片、一边空一大截。
+        cl.setContentsMargins(20, 12, 26, 0)
         cl.setSpacing(8)
         for key, name in (("list", "列表"), ("grid", "网格")):
             chip = W.Chip(name, on=(self.browse_view == key))
