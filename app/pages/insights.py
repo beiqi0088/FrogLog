@@ -2,6 +2,7 @@
 """pages/insights.py - 战果：六维雷达 + 题型统计。"""
 from __future__ import annotations
 
+import calendar
 import time
 from collections import Counter
 
@@ -42,8 +43,27 @@ def _streak_days(reviews) -> int:
     return n
 
 
+def _month_cells(reviews):
+    """当月日历格子：前面补空位对齐星期，返回 (年, 月, cells, 今天日号)。"""
+    now = time.localtime()
+    y, m = now.tm_year, now.tm_mon
+    counts = Counter()
+    for r in reviews:
+        rt = time.localtime((r.get("at") or 0) / 1000)
+        if rt.tm_year == y and rt.tm_mon == m:
+            counts[rt.tm_mday] += 1
+    first_wd = time.localtime(
+        time.mktime((y, m, 1, 0, 0, 0, 0, 0, -1))).tm_wday
+    ndays = calendar.monthrange(y, m)[1]
+    cells = [None] * first_wd + [(d, counts.get(d, 0))
+                                for d in range(1, ndays + 1)]
+    while len(cells) % 7:
+        cells.append(None)
+    return y, m, cells, now.tm_mday
+
+
 def activity_row(store, reviews) -> QWidget:
-    """31 天活跃热力图 + 准确率（征途数据页用）。"""
+    """当月活跃日历 + 准确率（征途数据页用）。"""
     row = QWidget()
     rl = QHBoxLayout(row)
     rl.setContentsMargins(0, 0, 0, 0)
@@ -55,10 +75,11 @@ def activity_row(store, reviews) -> QWidget:
     lh = QWidget()
     lhl = QHBoxLayout(lh)
     lhl.setContentsMargins(0, 0, 0, 0)
-    lhl.addWidget(label("31 天活跃", "h3"), 1)
+    _y, month, cells, today = _month_cells(reviews)
+    lhl.addWidget(label(f"{month} 月活跃", "h3"), 1)
     lhl.addWidget(label("连续 %d 天" % _streak_days(reviews), "sub"))
     left.body.addWidget(lh)
-    left.body.addWidget(W.Heat(_heat_days(store, reviews, 31), cols=8), 1)
+    left.body.addWidget(W.MonthHeat(cells, today=today), 1)
     rl.addWidget(left, 7)
 
     right = W.Card()

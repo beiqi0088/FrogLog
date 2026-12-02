@@ -1652,58 +1652,83 @@ class Bars(QWidget):
                 p.drawText(QRectF(x - 6, base + 2, bw + 12, 16), Qt.AlignCenter, "今天")
 
 
-class Heat(QWidget):
-    """活跃热力：正方形格子、每行固定列数、最后一行可不满；四周留白尽量小。"""
+class MonthHeat(QWidget):
+    """当月活跃日历：7 列（周一→周日），格子里写日期号，颜色深浅=当天复习次数。"""
 
-    def __init__(self, values: list[int], cols: int = 8, gap: int = 4,
-                 inset: int = 4, parent=None):
+    WEEK = "一二三四五六日"
+
+    def __init__(self, cells: list, today: int | None = None, parent=None):
         super().__init__(parent)
-        self.values = values
-        self.cols = max(1, cols)
-        self.gap = gap
-        self.inset = inset
-        sp = QSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setSizePolicy(sp)
-        self.setMinimumHeight(60)
-
-    def _rows(self) -> int:
-        n = len(self.values)
-        return max(1, (n + self.cols - 1) // self.cols)
-
-    def _cell(self) -> float:
-        n = len(self.values)
-        if not n:
-            return 10.0
-        cols, rows, g, p = self.cols, self._rows(), self.gap, self.inset
-        w = max(1.0, float(self.width())) - 2 * p
-        h = max(1.0, float(self.height())) - 2 * p
-        wf = (w - g * (cols - 1)) / cols
-        hf = (h - g * (rows - 1)) / rows
-        return max(4.0, min(wf, hf))
+        # cells: None 或 (日号, 当天次数)，长度补齐到 7 的倍数
+        self.cells = list(cells)
+        self.today = today
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumHeight(160)
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        n = len(self.values)
-        if n == 0:
+        n = len(self.cells)
+        if not n:
             return
-        cols, rows, g = self.cols, self._rows(), self.gap
-        cell = self._cell()
-        grid_w = cols * cell + (cols - 1) * g
-        grid_h = rows * cell + (rows - 1) * g
-        x0 = max(0.0, (self.width() - grid_w) / 2)
-        y0 = max(0.0, (self.height() - grid_h) / 2)
-        mx = max(self.values) or 1
-        for i, v in enumerate(self.values):
+        cols = 7
+        rows = max(1, (n + cols - 1) // cols)
+        gap = 4.0
+        inset = 2.0
+        header_h = float(theme.MIN_FONT_PX + 7)
+        w, h = float(self.width()), float(self.height())
+        cell_w = (w - 2 * inset - gap * (cols - 1)) / cols
+        cell_h = (h - 2 * inset - header_h - gap * (rows - 1)) / rows
+        cell = max(14.0, min(cell_w, cell_h))
+        grid_w = cols * cell + gap * (cols - 1)
+        grid_h = rows * cell + gap * (rows - 1)
+        x0 = (w - grid_w) / 2
+        y0 = inset + header_h + max(0.0, (h - 2 * inset - header_h - grid_h) / 2)
+
+        # 星期表头
+        f = QFont(theme.FONT)
+        f.setPixelSize(theme.MIN_FONT_PX)
+        p.setFont(f)
+        p.setPen(QColor(T["ink2"]))
+        for c, ch in enumerate(self.WEEK):
+            p.drawText(QRectF(x0 + c * (cell + gap), inset, cell, header_h),
+                       Qt.AlignCenter, ch)
+
+        counts = [item[1] for item in self.cells if item]
+        mx = max(counts) if counts else 1
+        for i, item in enumerate(self.cells):
+            if not item:
+                continue
+            day, count = item
             r, c = divmod(i, cols)
-            x = x0 + c * (cell + g)
-            y = y0 + r * (cell + g)
-            a = 0.10 + 0.85 * (v / mx)
-            col = QColor(T["brand"])
-            col.setAlphaF(a if v else 0.08)
-            p.setBrush(col)
+            x = x0 + c * (cell + gap)
+            y = y0 + r * (cell + gap)
+            a = (0.10 + 0.80 * (count / mx)) if count else 0.07
+            bg = QColor(T["brand"])
+            bg.setAlphaF(a)
             p.setPen(Qt.NoPen)
-            p.drawRoundedRect(QRectF(x, y, cell, cell), 3, 3)
+            p.setBrush(bg)
+            p.drawRoundedRect(QRectF(x, y, cell, cell), 4, 4)
+
+            is_today = day == self.today
+            if is_today:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor("#FFFFFF" if a > 0.5 else T["brand"]), 1.8))
+                p.drawRoundedRect(QRectF(x + 0.9, y + 0.9, cell - 1.8, cell - 1.8),
+                                  3.2, 3.2)
+
+            f2 = QFont(theme.FONT)
+            f2.setPixelSize(theme.MIN_FONT_PX)
+            f2.setBold(count > 0 or is_today)
+            p.setFont(f2)
+            if a > 0.5:
+                fg = QColor("#FFFFFF")
+            elif is_today:
+                fg = QColor(T["brand"])
+            else:
+                fg = QColor(T["ink2"])
+            p.setPen(fg)
+            p.drawText(QRectF(x, y, cell, cell), Qt.AlignCenter, str(day))
 
 
 class Radar(QWidget):
