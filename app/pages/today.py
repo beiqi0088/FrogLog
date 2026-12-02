@@ -398,7 +398,7 @@ class TodayPage(Page):
         hl.addWidget(t)
         hl.addStretch(1)
         s = QLabel(f"连续 {streak} 天")
-        s.setStyleSheet(f"font-size:10px;color:{W.T['ink2']};")
+        s.setStyleSheet(f"font-size:12px;color:{W.T['ink2']};")
         hl.addWidget(s)
         box.body.addWidget(head)
 
@@ -416,7 +416,7 @@ class TodayPage(Page):
             lb = QLabel("一二三四五六日"[lt.tm_wday])
             lb.setAlignment(Qt.AlignCenter)
             lb.setStyleSheet(
-                f"font-size:7.5px;color:{W.T['deep'] if active else W.T['ink2']};"
+                f"font-size:12px;color:{W.T['deep'] if active else W.T['ink2']};"
                 f"font-weight:{700 if active else 400};")
             col.addWidget(lb, 0, Qt.AlignHCenter)
             rl.addLayout(col, 1)

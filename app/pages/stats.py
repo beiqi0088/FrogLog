@@ -108,7 +108,7 @@ class StatsPage(Page):
             row.setSpacing(10)
             for name, color in items[start:start + per_row]:
                 dot = QLabel("●")
-                dot.setStyleSheet(f"color:{color};font-size:11.5px;")
+                dot.setStyleSheet(f"color:{color};font-size:12px;")
                 row.addWidget(dot)
                 lb = QLabel(name)
                 lb.setObjectName("sub")

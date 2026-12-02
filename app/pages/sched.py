@@ -136,7 +136,7 @@ class _ScopeTag(QPushButton):
         self.setFixedHeight(20)
         self.setCursor(Qt.PointingHandCursor if on_click else Qt.ArrowCursor)
         self.setStyleSheet(
-            f"QPushButton{{background:transparent;border:none;font-size:10.5px;"
+            f"QPushButton{{background:transparent;border:none;font-size:12px;"
             f"font-weight:700;color:{color};padding:0 2px;}}"
             f"QPushButton:hover{{color:{W.T['ink']};}}")
         if on_click is not None:
@@ -380,7 +380,7 @@ class SchedPage(Page):
         v.addWidget(t)
         if hint:
             h = QLabel(hint)
-            h.setStyleSheet(f"background:transparent;font-size:11px;color:{W.T['ink3']};")
+            h.setStyleSheet(f"background:transparent;font-size:12px;color:{W.T['ink3']};")
             v.addWidget(h)
         return box
 

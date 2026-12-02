@@ -473,7 +473,7 @@ class SearchPage(Page):
         n = QLabel(str(count))
         n.setStyleSheet(
             f"background:{W.T['paper2']};color:{W.T['ink2']};border-radius:9px;"
-            "font-size:11.5px;font-weight:600;padding:2px 7px;")
+            "font-size:12px;font-weight:600;padding:2px 7px;")
         lay.addWidget(n)
         lay.addStretch(1)
         if note:

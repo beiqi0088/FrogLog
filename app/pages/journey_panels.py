@@ -303,7 +303,7 @@ class OverviewPanel(Panel):
         hl.addWidget(name)
         lv = QLabel(f"Lv.{idx + 1}")
         lv.setStyleSheet(f"background:{cur[2]};color:#FFFDF8;border-radius:9px;"
-                         "font-size:11.5px;font-weight:700;padding:2px 8px;")
+                         "font-size:12px;font-weight:700;padding:2px 8px;")
         hl.addWidget(lv)
         hl.addStretch(1)
         rec = QPushButton("吃蛙记录 ›")
@@ -385,7 +385,7 @@ class OverviewPanel(Panel):
             vv.setStyleSheet(f"font-size:17px;font-weight:700;color:{W.T['ink']};")
             bx.addWidget(vv)
             kk = QLabel(k)
-            kk.setStyleSheet(f"font-size:11px;color:{W.T['ink3']};")
+            kk.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
             bx.addWidget(kk)
             stats.addWidget(box, 1)
         card.body.addLayout(stats)
@@ -544,7 +544,7 @@ class FrogTimelinePanel(Panel):
 
         when = QLabel(time.strftime("%H:%M", time.localtime((ev.get("at") or 0) / 1000)))
         when.setFixedWidth(38)
-        when.setStyleSheet(f"font-size:11.5px;color:{W.T['ink3']};")
+        when.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
         when.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         rl.addWidget(when, 0, Qt.AlignTop)
 
@@ -780,7 +780,7 @@ class RewardsPanel(Panel):
             cell.addWidget(icon)
             lb = QLabel(name)
             lb.setAlignment(Qt.AlignCenter)
-            lb.setStyleSheet(f"font-size:10.5px;color:{W.T['ink3']};")
+            lb.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
             cell.addWidget(lb)
             gl.addLayout(cell, 1)
         bcard.body.addWidget(grid)

@@ -798,12 +798,12 @@ class LibraryPage(Page):
             tl.addWidget(icon, 0, Qt.AlignCenter)
             if n:
                 badge = QLabel(str(n), trash)
-                badge.setFixedSize(16, 16)
+                badge.setFixedSize(18, 18)
                 badge.setAlignment(Qt.AlignCenter)
                 badge.setStyleSheet(
-                    f"background:{W.T['red']};color:#FFFDF8;border-radius:8px;"
-                    "font-size:10px;font-weight:700;")
-                badge.move(21, -3)
+                    f"background:{W.T['red']};color:#FFFDF8;border-radius:9px;"
+                    "font-size:12px;font-weight:700;")
+                badge.move(20, -4)
                 badge.raise_()
             trash.clicked.connect(lambda: self.app.show_page("trash"))
             al.addWidget(trash)
@@ -1329,7 +1329,7 @@ class BrowseCard(W.ClickFrame):
         fl.addStretch(1)
         self.mark = PracticeMark(False, 15)
         self.tag = QLabel("练习")
-        self.tag.setStyleSheet(f"color:{W.T['brand']};font-size:11.5px;font-weight:600;")
+        self.tag.setStyleSheet(f"color:{W.T['brand']};font-size:12px;font-weight:600;")
         fl.addWidget(self.mark)
         fl.addWidget(self.tag)
         self._lay.addWidget(foot)
@@ -1438,7 +1438,7 @@ class BrowseListRow(W.ClickFrame):
         fl.addWidget(self.mark, 0, Qt.AlignVCenter)
         self.tag = QLabel("练习")
         self.tag.setStyleSheet(
-            f"color:{W.T['brand']};font-size:11.5px;font-weight:600;")
+            f"color:{W.T['brand']};font-size:12px;font-weight:600;")
         self.tag.setVisible(False)
         fl.addWidget(self.tag, 0, Qt.AlignVCenter)
         fl.addStretch(1)

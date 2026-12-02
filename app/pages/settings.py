@@ -241,6 +241,6 @@ class AppearancePage(Page):
 
         foot = QLabel("7 套完整纸感主题；每套都有独立背景、卡片、文字、边框与点缀配色。")
         foot.setWordWrap(True)
-        foot.setStyleSheet(f"color:{W.T['ink3']};font-size:11px;")
+        foot.setStyleSheet(f"color:{W.T['ink3']};font-size:12px;")
         self.add(foot)
         self.stretch()

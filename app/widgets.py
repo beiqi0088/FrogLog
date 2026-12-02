@@ -492,7 +492,7 @@ class TypeBadge(QLabel):
         soft = {"qa": "green_soft", "single": "blue_soft", "multi": "accent_soft"}.get(kind, "paper2")
         self.setStyleSheet(
             f"background:{T[soft]};color:{T[key]};border-radius:7px;"
-            f"font-size:11.5px;font-weight:700;"
+            f"font-size:12px;font-weight:700;"
         )
 
 
@@ -1115,7 +1115,7 @@ class ProgressRing(QWidget):
         p.drawText(QRectF(0, 0, self.width(), self.height() - 6),
                    Qt.AlignCenter, self.label)
         p.setPen(QColor("#FFE9BD"))
-        f2 = QFont(theme.FONT, 7.5)
+        f2 = QFont(theme.FONT, theme.MIN_FONT_PT)
         p.setFont(f2)
         p.drawText(QRectF(0, self.height() - 24, self.width(), 16),
                    Qt.AlignCenter, self.cap)
@@ -1227,13 +1227,13 @@ class StackBars(QWidget):
         top_val = max(step, int((mx + step - 1) // step * step))
         # 网格
         p.setPen(QPen(QColor(T["line"]), 1, Qt.DotLine))
-        p.setFont(QFont(theme.FONT, 7))
+        p.setFont(QFont(theme.FONT, theme.MIN_FONT_PT))
         for k in range(4):
             y = top + plot_h * k / 3
             p.setPen(QPen(QColor(T["line"]), 1, Qt.DotLine))
             p.drawLine(QPointF(left, y), QPointF(left + plot_w, y))
             p.setPen(QColor(T["ink3"]))
-            p.drawText(QRectF(0, y - 7, left - 5, 14),
+            p.drawText(QRectF(0, y - 8, left - 5, 16),
                        Qt.AlignRight | Qt.AlignVCenter,
                        str(int(top_val * (3 - k) / 3)))
         # 柱
@@ -1255,11 +1255,11 @@ class StackBars(QWidget):
                 y -= hh
         # x 轴标签
         p.setPen(QColor(T["ink3"]))
-        p.setFont(QFont(theme.FONT, 7))
+        p.setFont(QFont(theme.FONT, theme.MIN_FONT_PT))
         every = max(1, n // 6)
         for i in range(0, n, every):
             x = left + slot * i + slot / 2
-            p.drawText(QRectF(x - 24, h - bottom + 2, 48, 14),
+            p.drawText(QRectF(x - 24, h - bottom + 2, 48, 16),
                        Qt.AlignHCenter | Qt.AlignTop, self.labels[i])
 
 
@@ -1368,7 +1368,7 @@ class Sheet(QWidget):
         pl.addWidget(lab)
         if parent_hint:
             sub = QLabel(parent_hint)
-            sub.setStyleSheet(f"background:transparent;font-size:11px;color:{T['ink3']};")
+            sub.setStyleSheet(f"background:transparent;font-size:12px;color:{T['ink3']};")
             pl.addWidget(sub)
         pl.addSpacing(4)
 
@@ -1648,8 +1648,8 @@ class Bars(QWidget):
             p.drawRoundedRect(r, 3, 3)
             if i == 0:
                 p.setPen(QColor(T["ink2"]))
-                p.setFont(QFont(theme.FONT, 7))
-                p.drawText(QRectF(x - 6, base + 2, bw + 12, 12), Qt.AlignCenter, "今天")
+                p.setFont(QFont(theme.FONT, theme.MIN_FONT_PT))
+                p.drawText(QRectF(x - 6, base + 2, bw + 12, 16), Qt.AlignCenter, "今天")
 
 
 class Heat(QWidget):
@@ -1746,7 +1746,7 @@ class Radar(QWidget):
         p.drawPath(poly)
 
         p.setPen(QColor(T["ink2"]))
-        f = QFont(theme.FONT, 8)
+        f = QFont(theme.FONT, theme.MIN_FONT_PT)
         p.setFont(f)
         for i, (name, val) in enumerate(self.metrics):
             q = pt(i, 1.22)
@@ -1802,7 +1802,7 @@ class OptionRow(ClickFrame):
         if self.multi:
             self.key.setText("✓" if self.state in ("picked", "correct") else ("✕" if self.state == "wrong" else ""))
         self.key.setStyleSheet(
-            f"background:{key_bg};color:{key_fg};border-radius:6px;font-size:11.5px;font-weight:700;"
+            f"background:{key_bg};color:{key_fg};border-radius:6px;font-size:12px;font-weight:700;"
         )
         self.label.setStyleSheet(f"font-size:14px;color:{fg};")
 
@@ -1889,7 +1889,7 @@ class RateSegment(ClickFrame):
 
     def _restyle(self):
         self._h.setStyleSheet(
-            "background:transparent;font-size:11px;font-weight:600;"
+            "background:transparent;font-size:12px;font-weight:600;"
             "color:rgba(255,255,255,225);")
         self._t.setStyleSheet(
             "background:transparent;font-size:16px;font-weight:700;color:#FFFFFF;")
@@ -2223,23 +2223,22 @@ class TemplateTile(ClickFrame):
         p.setBrush(QColor(pal["front"]))
         p.drawRoundedRect(card, 8, 8)
 
-        rb = QRectF(card.x() + 7, card.y() + 7, 40, 13)
+        rb = QRectF(card.x() + 7, card.y() + 7, 30, 13)
         p.setBrush(QColor(pal["label"]))
         p.drawRoundedRect(rb, 3, 3)
         p.setBrush(QColor("#FFFFFF"))
         p.drawEllipse(QPointF(rb.x() + 4.5, rb.center().y()), 1.5, 1.5)
-        p.setPen(QColor("#FFFFFF"))
-        f = QFont(theme.FONT, 6)
-        f.setBold(True)
-        p.setFont(f)
-        p.drawText(QRectF(rb.x() + 9, rb.y(), rb.width() - 9, rb.height()),
-                   Qt.AlignLeft | Qt.AlignVCenter, "问题")
 
-        p.setPen(QColor(pal["fg"]))
-        f2 = QFont(theme.FONT, 7)
-        p.setFont(f2)
-        p.drawText(QRectF(card.x() + 8, card.y() + 25, card.width() - 16, 24),
-                   Qt.AlignLeft | Qt.TextWordWrap, "降低期待能带来哪些好处？")
+        # 缩略图里只画示意线条，不写 6~7pt 的小字：那些字号在手机上本来就看不清，
+        # 真正的内容在上方的大预览里已经完整展示。
+        body = QColor(pal["fg"])
+        body.setAlpha(150)
+        p.setBrush(body)
+        p.setPen(Qt.NoPen)
+        for i, frac in enumerate((0.72, 0.9, 0.6)):
+            p.drawRoundedRect(
+                QRectF(card.x() + 8, card.y() + 26 + i * 7,
+                       (card.width() - 16) * frac, 3), 1.5, 1.5)
 
         p.setPen(QColor(T["brand"] if self.selected else T["ink"]))
         f3 = QFont(theme.FONT, 9)

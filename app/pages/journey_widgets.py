@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QPushButton, QWidget
 
 import widgets as W
+import theme
 
 HP_PER_MONSTER = 3
 
@@ -472,19 +473,19 @@ class WeekBars(QWidget):
                 p.drawRoundedRect(QRectF(cx - bar_w / 2, base - h, bar_w, h),
                                   bar_w * 0.35, bar_w * 0.35)
                 f = QFont()
-                f.setPixelSize(9)
+                f.setPixelSize(theme.MIN_FONT_PX)
                 p.setFont(f)
                 p.setPen(QColor(W.T["brand"] if today else W.T["ink3"]))
-                p.drawText(QRectF(cx - 24, base - h - 14, 48, 12),
+                p.drawText(QRectF(cx - 24, base - h - 18, 48, 16),
                            Qt.AlignCenter, str(int(mins)))
 
             # 星期标签
             f2 = QFont()
-            f2.setPixelSize(9)
+            f2.setPixelSize(theme.MIN_FONT_PX)
             f2.setBold(today)
             p.setFont(f2)
             p.setPen(QColor(W.T["brand"] if today else W.T["ink3"]))
-            p.drawText(QRectF(cx - slot / 2, base + 4, slot, 14),
+            p.drawText(QRectF(cx - slot / 2, base + 4, slot, 16),
                        Qt.AlignCenter, label)
 
 

@@ -32,12 +32,12 @@ class MonstersPage(Page):
         hl.addWidget(name)
         lv = QLabel(f"Lv.{idx + 1}")
         lv.setStyleSheet(f"background:{cur[2]};color:#FFFDF8;border-radius:9px;"
-                         "font-size:11.5px;font-weight:700;padding:2px 8px;")
+                         "font-size:12px;font-weight:700;padding:2px 8px;")
         hl.addWidget(lv)
         hl.addStretch(1)
         now = QLabel("出战中")
         now.setStyleSheet(f"background:{W.T['deep']};color:#FFFDF8;border-radius:9px;"
-                          "font-size:10.5px;font-weight:700;padding:2px 8px;")
+                          "font-size:12px;font-weight:700;padding:2px 8px;")
         hl.addWidget(now)
         card.body.addWidget(head)
 
@@ -62,14 +62,16 @@ class MonstersPage(Page):
         card.body.addWidget(row)
         self.add(card)
 
-        # ---- 怪物图鉴：12 只铺满整页 ----
-        for r in range(4):
+        # ---- 怪物图鉴：12 只，两列排布 ----
+        # 三列在 430dp 宽度下每格只有约 120px，12px 的「需要/约」和「未解锁」
+        # 都会被截断；改成两列，给文字留出足够宽度。
+        for r in range((len(MONSTERS) + 1) // 2):
             row = QWidget()
             rl = QHBoxLayout(row)
             rl.setContentsMargins(0, 0, 0, 0)
             rl.setSpacing(8)
-            for j in range(3):
-                k = r * 3 + j
+            for j in range(2):
+                k = r * 2 + j
                 if k >= len(MONSTERS):
                     break
                 mname, need, color = MONSTERS[k]
@@ -97,13 +99,14 @@ class MonstersPage(Page):
                 tag_fg = "#FFFDF8" if k <= idx else W.T["ink3"]
                 tg = QLabel(tag)
                 tg.setStyleSheet(f"background:{tag_color};color:{tag_fg};border-radius:8px;"
-                                 "font-size:10px;font-weight:700;padding:1px 5px;")
+                                 "font-size:12px;font-weight:700;padding:1px 5px;")
                 tl.addWidget(tg)
                 box.body.addWidget(top)
                 box.body.addWidget(Slime(52, k, color), 0, Qt.AlignHCenter)
                 cost = QLabel(f"需要 {need} 只 · 约 {need * 45 // 60} 小时")
                 cost.setAlignment(Qt.AlignCenter)
-                cost.setStyleSheet(f"font-size:10px;color:{W.T['ink3']};")
+                cost.setWordWrap(True)
+                cost.setStyleSheet(f"font-size:12px;color:{W.T['ink3']};")
                 box.body.addWidget(cost)
                 rl.addWidget(box, 1)
             self.add(row)

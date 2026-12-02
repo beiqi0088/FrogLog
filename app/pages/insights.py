@@ -320,7 +320,7 @@ class InsightsPage(Page):
         for name, color, val in (("新学", W.T["accent"], sum(new_s)),
                                  ("复习", W.T["brand"], sum(rev_s))):
             dot = QLabel("●")
-            dot.setStyleSheet(f"color:{color};font-size:11.5px;")
+            dot.setStyleSheet(f"color:{color};font-size:12px;")
             fl.addWidget(dot)
             fl.addWidget(label(f"{name} {val}", "sub"))
         fl.addStretch(1)

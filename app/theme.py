@@ -69,6 +69,9 @@ TEMPLATES = {
 }
 
 FONT = "Microsoft YaHei UI"
+# 手机上的可读下限：任何正文/说明/标签都不要小于 12px（自定义绘制用 9pt）。
+MIN_FONT_PX = 12
+MIN_FONT_PT = 9
 
 
 def set_font(name: str):
@@ -122,7 +125,7 @@ def build_qss(t: dict) -> str:
     QWidget#bandHeader QLabel#h2 {{ color: {t['ink']}; font-size: 16px; font-weight: 700; }}
     QWidget#bandHeader QLabel#h3 {{ color: {t['ink']}; font-size: 13px; font-weight: 600; }}
     QWidget#bandHeader QLabel#sub,
-    QWidget#bandHeader QLabel#eyebrow {{ color: {t['ink2']}; font-size: 10px; }}
+    QWidget#bandHeader QLabel#eyebrow {{ color: {t['ink2']}; font-size:12px; }}
     QWidget#bandHeader QLabel {{ color: {t['ink']}; }}
     QWidget#bandHeader QPushButton {{ color: {t['ink']}; }}
     QWidget#bandHeader QPushButton#chip {{
@@ -176,8 +179,8 @@ def build_qss(t: dict) -> str:
     QLabel#h1 {{ font-size: 27px; font-weight: 700; color: {t['ink']}; }}
     QLabel#h2 {{ font-size: 16px; font-weight: 700; color: {t['ink']}; }}
     QLabel#h3 {{ font-size: 13px; font-weight: 600; color: {t['ink']}; }}
-    QLabel#sub {{ color: {t['ink2']}; font-size: 11px; }}
-    QLabel#eyebrow {{ color: {t['ink2']}; font-size: 11px; font-weight: 600; letter-spacing: 1px; }}
+    QLabel#sub {{ color: {t['ink2']}; font-size:12px; }}
+    QLabel#eyebrow {{ color: {t['ink2']}; font-size:12px; font-weight: 600; letter-spacing: 1px; }}
     QLabel#big {{ font-size: 46px; font-weight: 700; color: {t['butter']}; }}
     QLabel#heroCap {{ color: {cream}; font-size: 12px; }}
 
@@ -209,7 +212,7 @@ def build_qss(t: dict) -> str:
     }}
     QPushButton#iconBtn:hover {{ background: {t['butter_soft']}; }}
     QPushButton#tab {{
-        color: {t['ink2']}; font-size: 10px; padding: 6px 0 8px 0; border-radius: 0;
+        color: {t['ink2']}; font-size:12px; padding: 6px 0 8px 0; border-radius: 0;
     }}
     QPushButton#tab[on="true"] {{ color: {t['brand']}; font-weight: 700; }}
 

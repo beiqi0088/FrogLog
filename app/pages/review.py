@@ -547,8 +547,9 @@ class MaskModeButton(QPushButton):
             p.drawLine(QPointF(18.8, 11.6), QPointF(18.8, 19.8))
             p.drawLine(QPointF(18.8, 19.8), QPointF(22.4, 19.8))
         else:
+            # 这是 34px 图标按钮里的「ALL」字样，不是正文；9px 已是这个方框的极限。
             f = QFont(theme.FONT)
-            f.setPixelSize(7)
+            f.setPixelSize(9)
             f.setBold(True)
             p.setFont(f)
             p.drawText(box, Qt.AlignCenter, "ALL")
@@ -1270,7 +1271,7 @@ class ReviewPage(QWidget):
             if i:
                 sep = QLabel("·")
                 sep.setStyleSheet(f"background:transparent;color:{W.T['ink3']};"
-                                 "font-size:11px;")
+                                 "font-size:12px;")
                 cl.addWidget(sep, 0, Qt.AlignVCenter)
             lb = QLabel("")
             lb.setTextFormat(Qt.RichText)
@@ -1358,7 +1359,7 @@ class ReviewPage(QWidget):
             c_name = W.T["brand"] if act else W.T["ink3"]
             c_num = W.T["brand"] if act else W.T["ink"]
             lb.setText(
-                f"<span style='font-size:11px;color:{c_name};'>{name}</span>"
+                f"<span style='font-size:12px;color:{c_name};'>{name}</span>"
                 f"<span style='font-size:12.5px;font-weight:700;color:{c_num};'>"
                 f"&nbsp;{counts[key]}</span>")
         # 数字位数会变（1 → 2），胶囊跟着重新收紧
