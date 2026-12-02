@@ -404,7 +404,7 @@ class SearchEntry(ClickFrame):
     输入、历史、分组结果，返回后原页面状态不变。
     """
 
-    def __init__(self, placeholder: str = "搜索圆桌、文件或卡片", parent=None):
+    def __init__(self, placeholder: str = "搜索卡包、卡组或卡片", parent=None):
         super().__init__(parent)
         self.setObjectName("searchEntry")
         self.setFixedHeight(44)

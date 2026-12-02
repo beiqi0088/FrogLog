@@ -240,6 +240,7 @@ class MainWindow(QMainWindow):
         self.deck_scroll: dict = {}      # 卡包浏览列表的滚动位置（按 卡包/档位/卡组 记）
         self.deck_selection = {}
         self.search_recent: list[str] = []   # 搜索页的最近关键词（本次运行内保留）
+        self.search_kind = "card"            # 搜索页当前标签：卡包 / 卡组 / 卡片
         self.library_domain = None
         self.lan_server = None
         self._history: list[tuple[str, dict]] = []
@@ -783,8 +784,7 @@ class MainWindow(QMainWindow):
         if key == "library":
             return LibraryPage(self, kw.get("domain"), kw.get("round_id"))
         if key == "search":
-            return SearchPage(self, kw.get("domain"), kw.get("round_id"),
-                              kw.get("query", ""))
+            return SearchPage(self, kw.get("query", ""))
         if key == "monsters":
             from pages.monsters import MonstersPage
             page = MonstersPage(self)

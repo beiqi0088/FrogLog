@@ -124,9 +124,13 @@ class Page(QWidget):
         self.scroll.horizontalScrollBar().setValue(0)
 
     def eventFilter(self, watched, event):
-        if (watched is self.scroll.viewport()
-                and event.type() == QEvent.Type.Resize):
-            self._sync_content_width()
+        try:
+            if (watched is self.scroll.viewport()
+                    and event.type() == QEvent.Type.Resize):
+                self._sync_content_width()
+        except RuntimeError:
+            # 页面切走后 deleteLater 期间仍可能收到视口事件；C++ 对象已删就忽略。
+            return False
         return super().eventFilter(watched, event)
 
     def _sync_thin(self):
