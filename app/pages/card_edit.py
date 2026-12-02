@@ -717,8 +717,12 @@ class CardEditPage(Page):
         self._refresh_overlay()
 
     @staticmethod
-    def _read_ime_px() -> int:
-        """键盘高度（物理像素）：先直接问安卓窗口，再退回 Java 写的文件。"""
+    def _read_ime_px() -> int | None:
+        """键盘高度（物理像素）：先直接问安卓窗口，再退回 Java 写的文件。
+
+        返回 None 表示「没有拿到任何权威值」；返回 0 表示 Java/文件明确说
+        当前没有键盘。两者要分开，否则键盘收起时会被误判成「有键盘」。
+        """
         try:
             v = _ime_px_from_android()
             if v > 0:
@@ -749,23 +753,35 @@ class CardEditPage(Page):
                     return max(0, int((f.read() or "0").strip() or 0))
             except Exception:
                 continue
-        return 0
+        return None
 
     def _ime_geometry(self):
         """返回 (键盘高度, 键盘上沿 y)，逻辑像素；没有键盘时返回 (0, None)。"""
         H = self.height()
         dpr = self.devicePixelRatioF() or 1.0
         raw_h, raw_y = 0.0, 0.0
+        kb_visible = False
         try:
             im = QGuiApplication.inputMethod()
             if im is not None:
+                kb_visible = bool(im.isVisible())
                 kb = im.keyboardRectangle()
                 if kb is not None and kb.height() > 0:
                     raw_h, raw_y = float(kb.height()), float(kb.y())
         except Exception:
             pass
+        file_h = None
         if raw_h <= 0:
-            raw_h = float(self._read_ime_px())
+            try:
+                file_h = self._read_ime_px()
+            except Exception:
+                file_h = None
+            if file_h is not None:
+                raw_h = float(file_h)
+        # 只有在「完全拿不到权威高度」且确实在 Android 上时才估算；
+        # Java 明确写 0（键盘已收起）时不能估，否则正文会被压扁。
+        if raw_h <= 0 and file_h is None and kb_visible and self._is_android():
+            raw_h = float(H) * 0.45
         if raw_h <= 0:
             return 0, None
         # 不同平台/版本报物理像素或逻辑像素，取落在合理区间（屏高 15%~70%）的那个
