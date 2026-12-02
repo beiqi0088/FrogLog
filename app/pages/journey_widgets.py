@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -435,58 +436,144 @@ class ToggleSwitch(QPushButton):
 
 
 class WeekBars(QWidget):
-    """最近 7 天的学习时长柱状图：一根柱子 = 一天，高度 = 分钟数。"""
+    """本周学习时长柱状图：周一→周日，固定 60 分钟起步的高度，点柱子看日期。"""
 
-    def __init__(self, days, parent=None):
+    def __init__(self, days, today_idx: int | None = None, parent=None):
         super().__init__(parent)
-        self.days = list(days)          # [(标签, 分钟)]
-        self.setFixedHeight(118)
+        # days: [(YYYY-MM-DD, 标签, 分钟)]
+        self.days = list(days)
+        self.today_idx = today_idx
+        self._active: int | None = None
+        self.setFixedHeight(150)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("点一下柱子看当天数据")
+
+    def _scale(self) -> int:
+        peak = max([m for _d, _l, m in self.days] + [0])
+        # 至少按 60 分钟铺满，避免只学了十几分钟柱子就顶到天花板
+        return max(60, int(math.ceil(peak / 30.0)) * 30)
 
     def bar_heights(self) -> list[float]:
         """各柱子的像素高度（测试/复用用）。"""
-        n = max(1, len(self.days))
-        base, top = self.height() - 22, 16
-        mx = max([m for _l, m in self.days] + [1])
-        return [0.0 if m <= 0 else max(4.0, (base - top) * m / mx)
-                for _l, m in self.days]
+        left, right, top, bottom = 34.0, 8.0, 50.0, 22.0
+        plot_h = max(20.0, self.height() - top - bottom)
+        scale = self._scale()
+        return [0.0 if m <= 0 else max(4.0, plot_h * m / scale)
+                for _d, _l, m in self.days]
+
+    def _slot(self) -> float:
+        return max(1.0, (self.width() - 34.0 - 8.0) / 7.0)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            left, right = 34.0, 8.0
+            x = e.position().x()
+            if left <= x < self.width() - right:
+                i = int((x - left) / self._slot())
+                if 0 <= i < len(self.days):
+                    # 再点同一根柱子就收起提示
+                    self._active = None if self._active == i else i
+                    self.update()
+            e.accept()
+            return
+        super().mousePressEvent(e)
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         n = max(1, len(self.days))
-        slot = self.width() / n
-        bar_w = max(10.0, min(24.0, slot * 0.5))
-        base = self.height() - 22
-        heights = self.bar_heights()
-        for i, (label, mins) in enumerate(self.days):
-            cx = slot * (i + 0.5)
-            today = (i == n - 1)
-            h = heights[i]
+        left, right, top, bottom = 34.0, 8.0, 50.0, 22.0
+        base = self.height() - bottom
+        plot_h = max(20.0, base - top)
+        slot = max(1.0, (self.width() - left - right) / n)
+        bar_w = max(10.0, min(22.0, slot * 0.46))
+        scale = self._scale()
 
-            # 底槽（没数据的日子也留一条淡淡的底座）
+        f = QFont(theme.FONT)
+        f.setPixelSize(theme.MIN_FONT_PX)
+        p.setFont(f)
+
+        # 横向网格 + 右侧/左侧刻度
+        for val in (scale, scale // 2, 0):
+            y = base - plot_h * val / scale
+            p.setPen(QPen(QColor(W.T["line"]), 1, Qt.DashLine))
+            p.drawLine(QPointF(left, y), QPointF(self.width() - right, y))
+            p.setPen(QColor(W.T["ink3"]))
+            label_txt = "0" if val == 0 else f"{val}m"
+            p.drawText(QRectF(0, y - 8, left - 6, 16),
+                       Qt.AlignRight | Qt.AlignVCenter, label_txt)
+
+        heights = self.bar_heights()
+        for i, (date_key, label, mins) in enumerate(self.days):
+            cx = left + slot * (i + 0.5)
+            h = heights[i]
+            today = (i == self.today_idx)
+            active = (i == self._active)
+
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(W.T["paper2"]))
             p.drawRoundedRect(QRectF(cx - bar_w / 2, base - 4, bar_w, 4),
                               bar_w * 0.4, bar_w * 0.4)
             if h > 0:
-                p.setBrush(QColor(W.T["brand"] if today else W.T["brand_soft"]))
+                p.setBrush(QColor(W.T["brand"] if (today or active)
+                                  else W.T["brand_soft"]))
                 p.drawRoundedRect(QRectF(cx - bar_w / 2, base - h, bar_w, h),
-                                  bar_w * 0.35, bar_w * 0.35)
-                f = QFont()
-                f.setPixelSize(theme.MIN_FONT_PX)
-                p.setFont(f)
-                p.setPen(QColor(W.T["brand"] if today else W.T["ink3"]))
-                p.drawText(QRectF(cx - 24, base - h - 18, 48, 16),
-                           Qt.AlignCenter, str(int(mins)))
+                                  bar_w * 0.34, bar_w * 0.34)
 
-            # 星期标签
-            f2 = QFont()
+            f2 = QFont(theme.FONT)
             f2.setPixelSize(theme.MIN_FONT_PX)
             f2.setBold(today)
             p.setFont(f2)
-            p.setPen(QColor(W.T["brand"] if today else W.T["ink3"]))
+            p.setPen(QColor(W.T["brand"] if today else W.T["ink2"]))
             p.drawText(QRectF(cx - slot / 2, base + 4, slot, 16),
                        Qt.AlignCenter, label)
+
+        # 没有点击柱子时，用一行浅提示填住气泡预留区，避免顶部空一大块
+        if self._active is None:
+            p.setFont(f)
+            p.setPen(QColor(W.T["ink3"]))
+            p.drawText(QRectF(left, 10, self.width() - left - right, 20),
+                       Qt.AlignRight | Qt.AlignVCenter, "点柱子看当天")
+
+        # 只有点击柱子才画日期气泡
+        if self._active is not None and 0 <= self._active < len(self.days):
+            date_key, _label, mins = self.days[self._active]
+            d = time.strptime(date_key, "%Y-%m-%d")
+            line1 = f"{d.tm_year}年{d.tm_mon}月{d.tm_mday}日"
+            line2 = f"{int(mins)} 分钟"
+            f1 = QFont(theme.FONT)
+            f1.setPixelSize(theme.MIN_FONT_PX)
+            f2 = QFont(theme.FONT)
+            f2.setPixelSize(theme.MIN_FONT_PX + 1)
+            f2.setBold(True)
+            p.setFont(f1)
+            w1 = p.fontMetrics().horizontalAdvance(line1)
+            p.setFont(f2)
+            w2 = p.fontMetrics().horizontalAdvance(line2)
+            bw = max(104.0, max(w1, w2) + 22.0)
+            bh = 44.0
+            cx = left + slot * (self._active + 0.5)
+            bx = max(2.0, min(self.width() - bw - 2.0, cx - bw / 2))
+            by = 2.0
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(W.T["brand"]))
+            p.drawRoundedRect(QRectF(bx, by, bw, bh), 8, 8)
+            # 气泡下方的小三角指向柱子
+            tip_x = max(bx + 10, min(bx + bw - 10, cx))
+            path = QPainterPath()
+            path.moveTo(tip_x - 5, by + bh - 1)
+            path.lineTo(tip_x, by + bh + 6)
+            path.lineTo(tip_x + 5, by + bh - 1)
+            path.closeSubpath()
+            p.drawPath(path)
+
+            p.setPen(QColor("#FFFFFF"))
+            p.setFont(f1)
+            p.drawText(QRectF(bx + 10, by + 4, bw - 20, 17),
+                       Qt.AlignLeft | Qt.AlignVCenter, line1)
+            p.setFont(f2)
+            p.drawText(QRectF(bx + 10, by + 21, bw - 20, 18),
+                       Qt.AlignLeft | Qt.AlignVCenter, line2)
 
 
 class ThinBar(QWidget):

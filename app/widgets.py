@@ -1717,19 +1717,6 @@ class MonthHeat(QWidget):
                 p.drawRoundedRect(QRectF(x + 0.9, y + 0.9, cell - 1.8, cell - 1.8),
                                   3.2, 3.2)
 
-            f2 = QFont(theme.FONT)
-            f2.setPixelSize(theme.MIN_FONT_PX)
-            f2.setBold(count > 0 or is_today)
-            p.setFont(f2)
-            if a > 0.5:
-                fg = QColor("#FFFFFF")
-            elif is_today:
-                fg = QColor(T["brand"])
-            else:
-                fg = QColor(T["ink2"])
-            p.setPen(fg)
-            p.drawText(QRectF(x, y, cell, cell), Qt.AlignCenter, str(day))
-
 
 class Radar(QWidget):
     def __init__(self, metrics: list[tuple[str, int]], size=220, parent=None):

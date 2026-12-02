@@ -418,7 +418,7 @@ class RecordsPanel(Panel):
         self.body.addWidget(activity_row(self.store, self.store.live_reviews()))
         self.body.addStretch(1)
 
-    # ---- 最近 7 天 ----
+    # ---- 本周 ----
     def _week_card(self):
         per_day = self.store.study_by_day()
         by_day: dict = {}
@@ -428,11 +428,14 @@ class RecordsPanel(Panel):
                 (t.tm_year, t.tm_mon, t.tm_mday), 0) + mins
         t = time.localtime()
         names = "一二三四五六日"
+        monday = time.mktime((t.tm_year, t.tm_mon,
+                              t.tm_mday - t.tm_wday, 0, 0, 0, 0, 0, -1))
         days = []
-        for i in range(6, -1, -1):
-            d = time.localtime(time.mktime((t.tm_year, t.tm_mon, t.tm_mday - i,
-                                            0, 0, 0, 0, 0, -1)))
-            days.append(("今天" if i == 0 else names[d.tm_wday], by_day.get(d[:3], 0)))
+        for i in range(7):
+            d = time.localtime(monday + i * 86400)
+            key = (d.tm_year, d.tm_mon, d.tm_mday)
+            days.append((time.strftime("%Y-%m-%d", d), names[d.tm_wday],
+                         by_day.get(key, 0)))
 
         card = W.Card()
         card.body.setContentsMargins(16, 12, 16, 12)
@@ -440,14 +443,27 @@ class RecordsPanel(Panel):
         head = QWidget()
         hl = QHBoxLayout(head)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.addWidget(h3("最近 7 天"))
+        hl.addWidget(h3("本周"))
         hl.addStretch(1)
-        week_total = sum(m for _l, m in days)
-        hl.addWidget(small(f"本周 {_fmt_total(week_total)}", 10.5))
+        week_total = sum(m for _d, _l, m in days)
+        hl.addWidget(small(f"本周 {_fmt_total(week_total)}", 12))
         card.body.addWidget(head)
 
-        self.week_bars = WeekBars(days)
+        self.week_bars = WeekBars(days, today_idx=t.tm_wday)
         card.body.addWidget(self.week_bars)
+
+        best = max(days, key=lambda x: x[2])
+        if best[2] > 0:
+            bd = time.strptime(best[0], "%Y-%m-%d")
+            summary = f"周{names[bd.tm_wday]}学习最久 · {int(best[2])} 分钟"
+        else:
+            summary = "本周还没有学习记录"
+        tip = QLabel(summary)
+        tip.setStyleSheet(
+            f"background:{W.T['brand_soft']};color:{W.T['deep']};"
+            f"border-radius:12px;padding:8px 12px;"
+            f"font-size:13px;font-weight:600;")
+        card.body.addWidget(tip)
         return card
 
 
