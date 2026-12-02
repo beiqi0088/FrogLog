@@ -376,6 +376,7 @@ class SearchPage(Page):
         box.body.setContentsMargins(18, 15, 18, 13)
         box.body.setSpacing(9)
         cap = QLabel((dom.get("name") if dom else "") or "全部知识域")
+        cap.setTextFormat(Qt.PlainText)
         cap.setStyleSheet(f"color:{W.T['ink2']};font-size:11px;font-weight:600;")
         box.body.addWidget(cap)
 
