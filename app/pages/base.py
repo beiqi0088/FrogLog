@@ -154,6 +154,9 @@ class Page(QWidget):
         self._clear_band()
         self.band_host.hide()
         self.body_host.show()
+        # 页面重建后滚动区还是同一个，但 CardEditPage 这类禁用手势的页面要跳过。
+        if getattr(self, "TOUCH_SCROLL", True):
+            W.enable_touch_scroll(self.scroll)
 
     def paintEvent(self, e):
         p = QPainter(self)

@@ -1885,6 +1885,10 @@ class DeckPage(Page):
         self.list_scroll.setFrameShape(QFrame.NoFrame)
         self.list_scroll.setStyleSheet("QScrollArea{background:transparent;border:none;}")
         self.list_scroll.setWidget(self.list_content)
+        # build() 会重建这个滚动区（切档位 / 刷新列表），必须重新挂手指滚动；
+        # 否则切一次档位，安卓上就只能拖、不能滑，边缘还会回弹。
+        if getattr(self, "TOUCH_SCROLL", True):
+            W.enable_touch_scroll(self.list_scroll)
         box_lay.addWidget(self.list_scroll)
         self.body = self.list_lay
 
