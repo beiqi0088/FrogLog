@@ -261,6 +261,9 @@ jobs:
           cp -v main.py "$STAGE/"
           cp -v app/*.py "$STAGE/app/"
           cp -v app/chinese_words.txt "$STAGE/app/"
+          # HTTPS 根证书：Android 的 Python 默认找不到系统 CA，坚果云 WebDAV / S3 会报
+          # CERTIFICATE_VERIFY_FAILED。sync.py 会优先读同目录的 cacert.pem。
+          cp -v app/cacert.pem "$STAGE/app/"
           cp -v app/pages/*.py "$STAGE/app/pages/"
           # 设置页「版本」显示构建号，方便确认手机装的是哪一版
           echo "${{ github.run_number }}" > "$STAGE/app/build_number.txt"
@@ -316,6 +319,12 @@ jobs:
           echo "aapt2: $AAPT2"
           BADGING=$("$AAPT2" dump badging "$APK")
           echo "$BADGING" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^application-label"
+          echo "$BADGING" | grep -E "^uses-permission:" || true
+          # 同步必须能联网：manifest 补丁失效时在这里直接失败，别等用户装到手机上才发现
+          if ! echo "$BADGING" | grep -q "android.permission.INTERNET"; then
+            echo "::error::APK 缺少 INTERNET 权限，同步会失败"
+            exit 1
+          fi
           # 签名必须是仓库里那把固定钥匙，否则覆盖安装会失败
           APKSIGNER=$(find "$HOME/.pyside6_android_deploy/android-sdk/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
           CERT=$("$APKSIGNER" verify --print-certs "$APK" | grep -m1 "SHA-256 digest")

@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import socket
 import threading
@@ -20,22 +21,88 @@ import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+try:                       # 个别精简的 Android Python 可能没编 _ssl；不能因此让 App 起不来
+    import ssl
+except Exception:
+    ssl = None
+
 
 class SyncError(Exception):
     pass
+
+
+# ---------------------------------------------------------------- HTTPS 证书
+# Android 上 p4a 的 Python 通常没有系统 CA 路径（/etc/ssl/certs 不存在），
+# 直接用 urlopen 访问坚果云会报 CERTIFICATE_VERIFY_FAILED。这里优先加载随
+# APK 一起打包的 cacert.pem（来自 certifi，MPL-2.0）；桌面端也用它，行为一致。
+_SSL_CONTEXT = None
+
+
+def _ssl_context():
+    global _SSL_CONTEXT
+    if _SSL_CONTEXT is not None:
+        return _SSL_CONTEXT
+    if ssl is None:
+        raise SyncError("当前安装包缺少 ssl 模块，无法访问 HTTPS；"
+                        "请安装最新 APK，或先用「局域网」通道同步")
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = (
+        os.path.join(here, "cacert.pem"),
+        os.path.join(here, "certifi", "cacert.pem"),
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                _SSL_CONTEXT = ssl.create_default_context(cafile=path)
+                return _SSL_CONTEXT
+            except Exception:
+                pass
+    try:                       # 桌面端装了 certifi 时兜底
+        import certifi
+        _SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+        return _SSL_CONTEXT
+    except Exception:
+        pass
+    _SSL_CONTEXT = ssl.create_default_context()
+    return _SSL_CONTEXT
+
+
+def _friendly_network_error(exc: Exception) -> str:
+    """把 Android 上最常见的几类网络错误翻成能照着改的提示。"""
+    text = str(exc)
+    low = text.lower()
+    if "certificate_verify_failed" in low or "certificate verify failed" in low:
+        return ("HTTPS 证书校验失败：请先检查手机日期和时间是否自动校准。"
+                "安装包已内置根证书；若仍失败，请把下面的原始错误发我。原始错误：" + text)
+    if "cleartext" in low:
+        return ("Android 拦截了明文 HTTP：局域网同步需要允许明文流量。"
+                "请安装最新 APK（已开启 usesCleartextTraffic）。原始错误：" + text)
+    if "permission denied" in low or "eacces" in low or "eperm" in low:
+        return ("没有网络权限：AndroidManifest 可能缺少 INTERNET。"
+                "请安装最新 APK。原始错误：" + text)
+    if ("name or service not known" in low or "nodename nor servname" in low
+            or "temporary failure in name resolution" in low):
+        return "域名解析失败：检查手机是否联网、是否开了代理/VPN。原始错误：" + text
+    return text
 
 
 # ---------------------------------------------------------------- HTTP 基础
 def _http(method: str, url: str, data: bytes | None = None,
           headers: dict | None = None, timeout: int = 20) -> tuple[int, bytes]:
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    kw = {}
+    if url.lower().startswith("https://"):
+        if ssl is None:
+            raise SyncError("当前安装包缺少 ssl 模块，无法访问 HTTPS；"
+                            "请安装最新 APK，或先用「局域网」通道同步")
+        kw["context"] = _ssl_context()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, **kw) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
     except Exception as e:
-        raise SyncError(str(e))
+        raise SyncError(_friendly_network_error(e))
 
 
 # ---------------------------------------------------------------- WebDAV
@@ -120,7 +187,9 @@ class WebDAV:
         raise SyncError(f"上传失败 HTTP {status} {msg}".strip())
 
     def test(self) -> str:
-        status, _ = _http("GET", self.url or "http://", headers=self._headers())
+        if not self.url:
+            raise SyncError("没有填写 WebDAV 地址")
+        status, _ = _http("GET", self.url, headers=self._headers())
         if status in (200, 204, 207):
             return "连接正常"
         if status in (404, 409):

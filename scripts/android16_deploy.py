@@ -901,6 +901,28 @@ def _p4a_manifest(p4a_dir: Path) -> Path:
             / "templates" / "AndroidManifest.tmpl.xml")
 
 
+def _patch_manifest_network(text: str) -> str:
+    """给 p4a 的 manifest 补上同步需要的网络能力（幂等）。
+
+    - INTERNET：WebDAV / S3 / 局域网客户端都靠它；不写就只会得到
+      「Permission denied」，但桌面端完全正常，很难从代码看出来。
+    - usesCleartextTraffic：局域网同步是 http://192.168.x.x，Android 9+
+      默认禁止明文，不打开就只能连 HTTPS。
+    """
+    if "android.permission.INTERNET" not in text:
+        text = text.replace(
+            "<application",
+            '    <uses-permission android:name="android.permission.INTERNET"/>\n'
+            "    <application", 1)
+    if 'android:usesCleartextTraffic="false"' in text:
+        text = text.replace('android:usesCleartextTraffic="false"',
+                            'android:usesCleartextTraffic="true"', 1)
+    if "android:usesCleartextTraffic" not in text:
+        text = text.replace("<application",
+                            '<application android:usesCleartextTraffic="true"', 1)
+    return text
+
+
 def apply_p4a_diag_patch(p4a_dir: Path) -> None:
     """在 p4a 的 qt bootstrap 里注入启动诊断标记（幂等）。"""
     java_dir = _qt_bootstrap_java_dir(p4a_dir)
@@ -951,16 +973,23 @@ def apply_p4a_diag_patch(p4a_dir: Path) -> None:
         text = text.replace(anchor, "        FrogLogSystemBars.apply(this);\n" + anchor, 1)
     py_act.write_text(text, encoding="utf-8")
 
-    # 5) manifest 模板：Application 换成 FrogLogDiagApp
+    # 5) manifest 模板：Application 换成 FrogLogDiagApp + 网络权限
     manifest = _p4a_manifest(p4a_dir)
     text = manifest.read_text(encoding="utf-8")
+    changed = False
     if "FrogLogDiagApp" not in text:
         old = 'android:name="org.qtproject.qt.android.bindings.QtApplication"'
         if old not in text:
             raise SystemExit(f"[android16] {manifest} 里找不到 QtApplication 锚点")
-        manifest.write_text(text.replace(old, 'android:name="org.kivy.android.FrogLogDiagApp"', 1),
-                            encoding="utf-8")
+        text = text.replace(old, 'android:name="org.kivy.android.FrogLogDiagApp"', 1)
+        changed = True
         _log("已把 manifest 的 Application 换成 FrogLogDiagApp")
+    patched = _patch_manifest_network(text)
+    if patched != text:
+        changed = True
+        _log("已给 manifest 补上 INTERNET / usesCleartextTraffic")
+    if changed:
+        manifest.write_text(patched, encoding="utf-8")
 
 
 def patch_p4a_python_version(p4a_dir: Path) -> None:
@@ -986,8 +1015,13 @@ def verify_p4a_patch(p4a_dir: Path) -> None:
         problems.append("FrogLogDiagApp.java 未生成")
     if java_dir is None or not (java_dir / "FrogLogSystemBars.java").exists():
         problems.append("FrogLogSystemBars.java 未生成")
-    if "org.kivy.android.FrogLogDiagApp" not in _p4a_manifest(p4a_dir).read_text(encoding="utf-8"):
+    manifest_text = _p4a_manifest(p4a_dir).read_text(encoding="utf-8")
+    if "org.kivy.android.FrogLogDiagApp" not in manifest_text:
         problems.append("manifest 未指向 FrogLogDiagApp")
+    if "android.permission.INTERNET" not in manifest_text:
+        problems.append("manifest 缺少 INTERNET 权限")
+    if 'android:usesCleartextTraffic="true"' not in manifest_text:
+        problems.append("manifest 未允许局域网明文 HTTP")
     py_act = java_dir / "PythonActivity.java" if java_dir else None
     if py_act is None or "FrogLogDiagApp.stage(" not in py_act.read_text(encoding="utf-8"):
         problems.append("PythonActivity 未注入阶梯标记")
@@ -1003,7 +1037,7 @@ def verify_p4a_patch(p4a_dir: Path) -> None:
             problems.append(f"{recipe} 版本不是 {P4A_PYTHON_VERSION}")
     if problems:
         raise SystemExit("[android16] p4a 补丁校验失败：" + "；".join(problems))
-    _log("p4a 补丁校验通过（启动诊断 + 全屏系统栏 + 直接返回 + Python 3.11）")
+    _log("p4a 补丁校验通过（启动诊断 + 全屏系统栏 + 直接返回 + 网络权限 + Python 3.11）")
 
 
 def stage_p4a_for_buildozer(spec: Path, p4a_dir: Path) -> Path:

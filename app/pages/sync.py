@@ -178,6 +178,7 @@ class SyncPage(Page):
         self._test_job = None
         self._test_result = None
         self._alt_buttons = []
+        self._fields = []          # [(QLineEdit, holder_dict, key)]：点同步前统一提交
         self.appbar("同步", None, back=self.app.go_back)
 
         # ---------------- 状态区 ----------------
@@ -264,6 +265,7 @@ class SyncPage(Page):
         self.result_lbl = QLabel("")
         self.result_lbl.setObjectName("sub")
         self.result_lbl.setWordWrap(True)
+        self.result_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.result_lbl.setAlignment(Qt.AlignCenter)
         self.result_lbl.hide()
         self.add(self.result_lbl)
@@ -301,6 +303,9 @@ class SyncPage(Page):
     def _run(self, mode: str):
         if self._job and self._job.is_alive():
             return
+        # Android 上点按钮不一定会先触发 QLineEdit.editingFinished：
+        # 不主动提交的话，刚输入的地址/账号/密码根本不会进 cfg，同步就会用旧值。
+        self._commit_all()
         mode = "auto" if mode in ("", "both", "sync") else mode
         self.primary.setEnabled(False)
         self.primary.setText("同步中…")
@@ -344,6 +349,7 @@ class SyncPage(Page):
         if isinstance(exc, S.SyncConflict):
             choice = self.app._ask_sync_conflict(exc)
             if not choice:
+                self.status.setText(self._status_text())
                 self.app.toast("已取消同步")
                 return
             self._run(choice)
@@ -351,11 +357,13 @@ class SyncPage(Page):
         self.status.setText("同步失败")
         self._show_result(False, f"同步失败：{msg}")
         self.app.toast(f"同步失败：{msg}")
-        QTimer.singleShot(1200, self.build)
+        # 不要立刻 build：错误信息要留在页面上，方便用户截图/复制；
+        # 旧实现 1.2 秒后就重建页面，失败原因一闪而过，看起来像“点了没反应”。
 
     def _test(self):
         if self._test_job and self._test_job.is_alive():
             return
+        self._commit_all()
         self._test_result = None
         cfg = copy.deepcopy(self.cfg)
 
@@ -392,6 +400,40 @@ class SyncPage(Page):
     SECRET_FIELDS = ("access", "secret")
     QINIU_KEY_LEN = 40
 
+    def _commit_field(self, box, holder, key) -> bool:
+        """把输入框写回 cfg；返回是否真的改了（避免无修改也 bump updated_at）。"""
+        raw = box.text()
+        if key in self.SECRET_FIELDS:
+            # 清掉粘贴带进来的空白/零宽字符/引号，并把结果回显
+            val = S.clean_cred(raw)
+            if val != raw:
+                box.setText(val)
+        else:
+            val = raw.strip()
+        old = str(holder.get(key) or "")
+        if val == old:
+            return False
+        holder[key] = val
+        return True
+
+    def _commit_all(self):
+        """点「同步 / 测试连接」前统一提交表单。
+
+        Android 上按钮抢焦点不一定会触发 editingFinished；不主动提交的话，
+        刚输入的 WebDAV 地址/账号/密码可能还没进 cfg。
+        """
+        changed = False
+        for box, holder, key in list(self._fields):
+            try:
+                dirty = self._commit_field(box, holder, key)
+            except RuntimeError:
+                continue
+            if dirty:
+                changed = True
+                self._warn_key(key, holder.get(key) or "")
+        if changed:
+            self.store.save()
+
     def _field(self, parent, title, holder, key, placeholder="", password=False):
         t = QLabel(title)
         t.setObjectName("sub")
@@ -403,19 +445,12 @@ class SyncPage(Page):
             box.setEchoMode(QLineEdit.Password)
 
         def commit():
-            raw = box.text()
-            if key in self.SECRET_FIELDS:
-                # 清掉粘贴带进来的空白/零宽字符/引号，并把结果回显
-                val = S.clean_cred(raw)
-                if val != raw:
-                    box.setText(val)
-            else:
-                val = raw.strip()
-            holder[key] = val
-            self.store.save()
-            self._warn_key(key, val)
+            if self._commit_field(box, holder, key):
+                self.store.save()
+                self._warn_key(key, holder.get(key) or "")
 
         box.editingFinished.connect(commit)
+        self._fields.append((box, holder, key))
         parent.addWidget(box)
         return box
 
@@ -510,10 +545,11 @@ class SyncPage(Page):
         box.setText(token)
 
         def commit():
-            self.cfg["lan"]["token"] = box.text().strip()
-            self.store.save()
+            if self._commit_field(box, self.cfg["lan"], "token"):
+                self.store.save()
 
         box.editingFinished.connect(commit)
+        self._fields.append((box, self.cfg["lan"], "token"))
         card.body.addWidget(box)
 
         row = QWidget()
