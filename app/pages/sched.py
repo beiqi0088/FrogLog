@@ -2,10 +2,12 @@
 """pages/sched.py - 学习调度（移动端方案 A）：分区卡片 + 圆形步进器 + 分钟胶囊。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QRectF, QTimer, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
-                               QVBoxLayout, QWidget)
+                               QSizePolicy, QVBoxLayout, QWidget)
 
+import theme
 import widgets as W
 from pages.base import Page, label
 from pages.journey_widgets import ToggleSwitch
@@ -227,8 +229,77 @@ class StepperRow(QWidget):
             self.page.app.toast("请输入数字")
 
 
+class EasyDayButton(QPushButton):
+    """轻松日的一块：周六/周几 + 当前档位（正常/减少/最少）。
+
+    比原来 7 个 46px 小胶囊更宽、更高；档位直接写在按钮上，并用
+    中性色 / 浅品牌色 / 实品牌色三档区分，扫一眼就知道哪几天减量。
+    """
+
+    def __init__(self, day: str, parent=None):
+        super().__init__("", parent)
+        self.day = day
+        self.level = 0
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(58)
+        self.setMinimumWidth(44)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setAttribute(Qt.WA_Hover, True)
+        self._refresh_tip()
+
+    def _refresh_tip(self):
+        text = f"周{self.day}：{EASY_LEVELS[self.level]}（点一下切换）"
+        self.setToolTip(text)
+        self.setAccessibleName(f"周{self.day} {EASY_LEVELS[self.level]}")
+        self.setAccessibleDescription("点一下切换：正常 → 减少 → 最少")
+
+    def set_level(self, level: int):
+        self.level = max(0, min(2, int(level)))
+        self._refresh_tip()
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        r = QRectF(0.6, 0.6, max(1.0, w - 1.2), max(1.0, h - 1.2))
+
+        if self.level == 2:                 # 最少：实品牌色，最强
+            bg, fg = QColor(W.T["brand"]), QColor("#FFFFFF")
+            border = QColor(W.T["brand2"])
+        elif self.level == 1:               # 减少：浅品牌底 + 品牌描边
+            bg, fg = QColor(W.T["brand_soft"]), QColor(W.T["deep"])
+            border = QColor(W.T["brand"])
+        else:                               # 正常：纸面底 + 细线
+            bg, fg = QColor(W.T["panel"]), QColor(W.T["ink"])
+            border = QColor(W.T["brand"] if self.underMouse() else W.T["line"])
+        if self.isDown():
+            bg = bg.darker(106)
+
+        p.setPen(QPen(border, 1.4 if self.level else 1.0))
+        p.setBrush(bg)
+        p.drawRoundedRect(r, 14, 14)
+
+        f = QFont(theme.FONT)
+        f.setPixelSize(15)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(fg)
+        p.drawText(QRectF(0, 6, w, 22), Qt.AlignCenter, f"周{self.day}")
+
+        f2 = QFont(theme.FONT)
+        f2.setPixelSize(12)
+        f2.setBold(self.level > 0)
+        p.setFont(f2)
+        state = QColor(fg)
+        if self.level == 0:
+            state = QColor(W.T["ink2"])
+        p.setPen(state)
+        p.drawText(QRectF(0, 30, w, 18), Qt.AlignCenter, EASY_LEVELS[self.level])
+
+
 class EasyDays(QWidget):
-    """轻松日：七个胶囊，点一下在 正常 / 减少 / 最少 之间切换。"""
+    """轻松日：4 + 3 两行大按钮，点一下在 正常 / 减少 / 最少 之间切换。"""
 
     def __init__(self, page: "SchedPage", values, parent=None):
         super().__init__(parent)
@@ -236,17 +307,21 @@ class EasyDays(QWidget):
         self.values = list(values or [1.0] * 7)
         while len(self.values) < 7:
             self.values.append(1.0)
-        self._lay = QHBoxLayout(self)
-        self._lay.setContentsMargins(0, 0, 0, 0)
-        self._lay.setSpacing(6)
         self.buttons = []
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
+        rows = (QHBoxLayout(), QHBoxLayout())
+        for row in rows:
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
         for i in range(7):
-            b = QPushButton(WEEK[i])
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFixedSize(46, 40)
+            b = EasyDayButton(WEEK[i])
             b.clicked.connect(lambda _=False, k=i: self._cycle(k))
-            self._lay.addWidget(b)
+            rows[0 if i < 4 else 1].addWidget(b, 1)
             self.buttons.append(b)
+        outer.addLayout(rows[0])
+        outer.addLayout(rows[1])
         self._paint()
 
     @staticmethod
@@ -258,16 +333,8 @@ class EasyDays(QWidget):
         self._paint()
 
     def _paint(self):
-        styles = (
-            f"QPushButton{{background:{W.T['paper2']};border:none;border-radius:12px;"
-            f"font-size:13.5px;font-weight:700;color:{W.T['ink2']};}}",
-            f"QPushButton{{background:{W.T['brand_soft']};border:none;border-radius:12px;"
-            f"font-size:13.5px;font-weight:700;color:{W.T['deep']};}}",
-            f"QPushButton{{background:{W.T['line']};border:none;border-radius:12px;"
-            f"font-size:13.5px;font-weight:700;color:{W.T['ink3']};}}",
-        )
         for i, b in enumerate(self.buttons):
-            b.setStyleSheet(styles[self._level(self.values[i])])
+            b.set_level(self._level(self.values[i]))
 
 
 class SchedPage(Page):
