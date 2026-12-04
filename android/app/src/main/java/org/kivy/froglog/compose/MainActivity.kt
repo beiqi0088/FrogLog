@@ -107,6 +107,7 @@ private sealed interface AppScreen {
     data object Home : AppScreen
     data object Library : AppScreen
     data object Search : AppScreen
+    data object Settings : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -221,6 +222,7 @@ private fun FrogLogApp() {
             onStartAll = { startReview("__all__", AppScreen.Home) },
             onOpenLibrary = { screen = AppScreen.Library },
             onOpenSearch = { screen = AppScreen.Search },
+            onOpenSettings = { screen = AppScreen.Settings },
             onOpenDeck = { id -> screen = AppScreen.Deck(id) },
         )
         AppScreen.Library -> LibraryScreen(
@@ -231,6 +233,9 @@ private fun FrogLogApp() {
         AppScreen.Search -> SearchScreen(
             onBack = { screen = AppScreen.Home },
             onEdit = { cardId, deckId -> screen = AppScreen.Editor(cardId, deckId) },
+        )
+        AppScreen.Settings -> SettingsScreen(
+            onBack = { screen = AppScreen.Home },
         )
         is AppScreen.Deck -> DeckScreen(
             deckId = s.deckId,
@@ -254,6 +259,7 @@ private fun HomeScreen(
     onStartAll: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenDeck: (String) -> Unit,
 ) {
     Scaffold(
@@ -261,6 +267,14 @@ private fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = { Text("蛙记", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(
+                        onClick = onOpenSettings,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Text("⚙", fontSize = 20.sp)
+                    }
+                },
                 actions = {
                     TextButton(
                         onClick = onOpenSearch,
@@ -716,6 +730,207 @@ private fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var newPerDay by remember { mutableStateOf(20) }
+    var reviewPerDay by remember { mutableStateOf(200) }
+    var easyDays by remember { mutableStateOf(List(7) { 1.0 }) }
+    var themeName by remember { mutableStateOf("anki-lagoon") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val d = withContext(Dispatchers.IO) {
+                parseSettings(PythonBridge.settings())
+            }
+            newPerDay = d.newPerDay
+            reviewPerDay = d.reviewPerDay
+            easyDays = d.easyDays
+            themeName = d.theme
+        } catch (t: Throwable) {
+            message = t.message ?: t.toString()
+        } finally {
+            loaded = true
+        }
+    }
+
+    fun save() {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val d = withContext(Dispatchers.IO) {
+                    parseSettings(
+                        PythonBridge.saveSettings(
+                            newPerDay,
+                            reviewPerDay,
+                            easyDays.joinToString(","),
+                        )
+                    )
+                }
+                newPerDay = d.newPerDay
+                reviewPerDay = d.reviewPerDay
+                easyDays = d.easyDays
+                themeName = d.theme
+                message = "已保存"
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("设置", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        if (!loaded) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("每日上限", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Stepper("新卡", newPerDay) { newPerDay = (newPerDay + it).coerceAtLeast(0) }
+                    Stepper("复习", reviewPerDay) {
+                        reviewPerDay = (reviewPerDay + it).coerceAtLeast(0)
+                    }
+                }
+            }
+
+            Text("轻松日", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "正常=1.0 / 减少=0.5 / 最少=0.0，影响当天新卡与复习限额。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val names = listOf("一", "二", "三", "四", "五", "六", "日")
+                    easyDays.forEachIndexed { index, value ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("周${names[index]}", fontSize = 13.sp, modifier = Modifier.width(38.dp))
+                            listOf(
+                                1.0 to "正常",
+                                0.5 to "减少",
+                                0.0 to "最少",
+                            ).forEach { (v, label) ->
+                                val on = value == v
+                                Surface(
+                                    color = if (on) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.background,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (on) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                    ),
+                                    modifier = Modifier.weight(1f).clickable {
+                                        easyDays = easyDays.toMutableList().also { it[index] = v }
+                                    },
+                                ) {
+                                    Text(
+                                        label,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        color = if (on) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text("主题：$themeName", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (message != null) {
+                Text(
+                    message!!,
+                    fontSize = 13.sp,
+                    color = if (message == "已保存") MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                )
+            }
+            Button(
+                onClick = { save() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("保存", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(label: String, value: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        OutlinedButton(
+            onClick = { onChange(-5) },
+            modifier = Modifier.size(38.dp),
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("−") }
+        Text(
+            "$value",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(56.dp),
+        )
+        OutlinedButton(
+            onClick = { onChange(5) },
+            modifier = Modifier.size(38.dp),
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("+") }
     }
 }
 

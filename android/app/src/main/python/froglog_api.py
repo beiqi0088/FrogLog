@@ -202,6 +202,37 @@ def search(query: str) -> str:
     return _dumps({"query": query, "results": results})
 
 
+def settings_data() -> str:
+    s = _store_or_raise()
+    cfg = s.deck_config(None)
+    easy = list(cfg.get("easy_days") or [1.0] * 7)
+    while len(easy) < 7:
+        easy.append(1.0)
+    return _dumps({
+        "theme": (s.settings.get("theme") or "anki-lagoon"),
+        "newPerDay": int(cfg.get("new_per_day") or 20),
+        "reviewPerDay": int(cfg.get("review_per_day") or 200),
+        "easyDays": easy[:7],
+    })
+
+
+def settings_save(new_per_day: int, review_per_day: int, easy_days: str) -> str:
+    s = _store_or_raise()
+    try:
+        values = [float(x) for x in easy_days.split(",")]
+    except Exception:
+        values = [1.0] * 7
+    while len(values) < 7:
+        values.append(1.0)
+    values = [v if v in (0.0, 0.5, 1.0) else 1.0 for v in values[:7]]
+    s.set_global_sched(
+        new_per_day=max(0, int(new_per_day)),
+        review_per_day=max(0, int(review_per_day)),
+        easy_days=values,
+    )
+    return settings_data()
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}

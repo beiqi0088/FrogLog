@@ -77,6 +77,13 @@ data class SearchHit(
     val front: String,
 )
 
+data class SettingsData(
+    val theme: String,
+    val newPerDay: Int,
+    val reviewPerDay: Int,
+    val easyDays: List<Double>,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -190,4 +197,17 @@ fun parseSearch(obj: JSONObject): List<SearchHit> {
             )
         }
     }
+}
+
+fun parseSettings(obj: JSONObject): SettingsData {
+    val arr = obj.optJSONArray("easyDays") ?: JSONArray()
+    val easy = buildList {
+        for (i in 0 until arr.length()) add(arr.optDouble(i, 1.0))
+    }
+    return SettingsData(
+        theme = obj.optString("theme", "anki-lagoon"),
+        newPerDay = obj.optInt("newPerDay", 20),
+        reviewPerDay = obj.optInt("reviewPerDay", 200),
+        easyDays = if (easy.size >= 7) easy.take(7) else easy + List(7 - easy.size) { 1.0 },
+    )
 }
