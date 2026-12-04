@@ -37,6 +37,7 @@ object PythonBridge {
         call("card_save", cardId, q, a)
     fun cardCreate(deckId: String, group: String): JSONObject =
         call("card_create", deckId, group)
+    fun search(query: String): JSONObject = call("search", query)
     fun start(deckId: String): JSONObject = call("start", deckId)
     fun reveal(): JSONObject = call("reveal")
     fun pick(index: Int): JSONObject = call("pick", index)

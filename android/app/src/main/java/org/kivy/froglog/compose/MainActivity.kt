@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
 private sealed interface AppScreen {
     data object Home : AppScreen
     data object Library : AppScreen
+    data object Search : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -217,12 +220,17 @@ private fun FrogLogApp() {
             busy = busy,
             onStartAll = { startReview("__all__", AppScreen.Home) },
             onOpenLibrary = { screen = AppScreen.Library },
+            onOpenSearch = { screen = AppScreen.Search },
             onOpenDeck = { id -> screen = AppScreen.Deck(id) },
         )
         AppScreen.Library -> LibraryScreen(
             home = home,
             onBack = { screen = AppScreen.Home },
             onOpenDeck = { id -> screen = AppScreen.Deck(id) },
+        )
+        AppScreen.Search -> SearchScreen(
+            onBack = { screen = AppScreen.Home },
+            onEdit = { cardId, deckId -> screen = AppScreen.Editor(cardId, deckId) },
         )
         is AppScreen.Deck -> DeckScreen(
             deckId = s.deckId,
@@ -245,6 +253,7 @@ private fun HomeScreen(
     busy: Boolean,
     onStartAll: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenDeck: (String) -> Unit,
 ) {
     Scaffold(
@@ -253,6 +262,12 @@ private fun HomeScreen(
             TopAppBar(
                 title = { Text("蛙记", fontWeight = FontWeight.Bold) },
                 actions = {
+                    TextButton(
+                        onClick = onOpenSearch,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Text("搜索")
+                    }
                     TextButton(
                         onClick = onOpenLibrary,
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
@@ -589,6 +604,113 @@ private fun ReviewScreen(
                                     Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchScreen(
+    onBack: () -> Unit,
+    onEdit: (String, String) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            results = emptyList()
+            busy = false
+            return@LaunchedEffect
+        }
+        delay(250)
+        busy = true
+        error = null
+        try {
+            results = withContext(Dispatchers.IO) {
+                parseSearch(PythonBridge.search(query))
+            }
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("搜索", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("搜索问题、答案、卡组") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
+            if (error != null) {
+                Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!busy && query.isNotBlank() && results.isEmpty() && error == null) {
+                    item {
+                        Text(
+                            "没有找到匹配的卡片",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+                items(results) { hit ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            onEdit(hit.id, hit.deckId)
+                        },
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                hit.front.replace("[[", "").replace("]]", "")
+                                    .ifBlank { "（空白卡片）" },
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "${hit.deckName} · ${hit.group}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

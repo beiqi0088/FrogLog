@@ -175,6 +175,33 @@ def card_create(deck_id: str, group: str) -> str:
     return card_detail(c["id"])
 
 
+def search(query: str) -> str:
+    s = _store_or_raise()
+    needle = (query or "").strip().lower()
+    if not needle:
+        return _dumps({"query": "", "results": []})
+    results = []
+    for c in s.cards:
+        if c.get("archived"):
+            continue
+        front = _to_editor(c.get("q") or "")
+        back = _to_editor(c.get("a") or "")
+        if needle not in (front + "\n" + back).lower():
+            continue
+        deck = s.deck(c.get("deck_id")) or {}
+        results.append({
+            "id": c.get("id") or "",
+            "deckId": c.get("deck_id") or "",
+            "deckName": deck.get("name") or "",
+            "group": c.get("group") or "未分组",
+            "type": c.get("type") or "qa",
+            "front": front,
+        })
+        if len(results) >= 200:
+            break
+    return _dumps({"query": query, "results": results})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}

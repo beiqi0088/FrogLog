@@ -68,6 +68,15 @@ data class CardDetail(
     val a: String,
 )
 
+data class SearchHit(
+    val id: String,
+    val deckId: String,
+    val deckName: String,
+    val group: String,
+    val type: String,
+    val front: String,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -163,3 +172,22 @@ fun parseCardDetail(obj: JSONObject): CardDetail = CardDetail(
     q = obj.optString("q"),
     a = obj.optString("a"),
 )
+
+fun parseSearch(obj: JSONObject): List<SearchHit> {
+    val arr = obj.optJSONArray("results") ?: JSONArray()
+    return buildList {
+        for (i in 0 until arr.length()) {
+            val c = arr.getJSONObject(i)
+            add(
+                SearchHit(
+                    id = c.optString("id"),
+                    deckId = c.optString("deckId"),
+                    deckName = c.optString("deckName"),
+                    group = c.optString("group"),
+                    type = c.optString("type", "qa"),
+                    front = c.optString("front"),
+                )
+            )
+        }
+    }
+}
