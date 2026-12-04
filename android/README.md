@@ -1,15 +1,17 @@
 # Compose + Chaquopy 预览版
 
-这是 FrogLog 的 Android 原生 UI 重写，第一块垂直切片：
+这是 FrogLog 现在唯一继续推进的 Android 主线（QML 原型已移除，
+PySide6 源码仅作为数据/逻辑参考保留，不再作为构建主线）。
 
 - Jetpack Compose / Material 3 原生界面
-- Chaquopy 嵌入 Python，复用 `core.py` / `fsrs.py`
+- Chaquopy 17 + Python 3.13（Android 16 / 16 KB 页支持）
+- Python 复用 `core.py` / `fsrs.py`
 - 首页统计、卡包列表、QA / 单选 / 多选复习、四档评分
 - 数据路径：应用私有目录 `filesDir/FloCardLite/state.json`
 
 ## 构建
 
-本地需要 JDK 17 + Android SDK 35：
+本地需要 JDK 17 + Android SDK 35 + Python 3.13：
 
 ```bash
 cd android
