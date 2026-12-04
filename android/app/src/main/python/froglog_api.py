@@ -470,6 +470,78 @@ def import_state(text: str) -> str:
     return _dumps({"ok": ok, "message": msg})
 
 
+def _sync_cfg() -> dict:
+    s = _store_or_raise()
+    settings = s.state.setdefault("settings", {})
+    cfg = settings.setdefault("sync", {})
+    cfg.setdefault("provider", "lan")
+    cfg.setdefault("lan", {"url": "", "token": ""})
+    cfg.setdefault("webdav", {"url": "", "user": "", "password": ""})
+    cfg.setdefault("s3", {
+        "endpoint": "", "region": "us-east-1", "bucket": "",
+        "key": "flocard/state.json", "access": "", "secret": "",
+        "path_style": True,
+    })
+    return cfg
+
+
+def sync_get() -> str:
+    return _dumps(_sync_cfg())
+
+
+def sync_save(config_json: str) -> str:
+    s = _store_or_raise()
+    cfg = _sync_cfg()
+    try:
+        incoming = json.loads(config_json or "{}")
+    except Exception:
+        incoming = {}
+    if isinstance(incoming, dict):
+        for key in ("provider", "lan", "webdav", "s3"):
+            if key in incoming:
+                if key == "provider":
+                    cfg[key] = str(incoming[key])
+                elif isinstance(incoming[key], dict):
+                    cfg.setdefault(key, {}).update(incoming[key])
+    s.save()
+    return sync_get()
+
+
+def sync_plan() -> str:
+    s = _store_or_raise()
+    import sync as S
+    try:
+        p = S.plan_sync(s, _sync_cfg())
+        return _dumps({
+            "ok": True,
+            "action": p.get("action"),
+            "local": int(p.get("local") or 0),
+            "remote": int(p.get("remote") or 0),
+            "localCards": int(p.get("local_cards") or 0),
+            "remoteCards": int(p.get("remote_cards") or 0),
+        })
+    except Exception as e:
+        return _dumps({"ok": False, "message": str(e)})
+
+
+def sync_do(mode: str = "auto") -> str:
+    s = _store_or_raise()
+    import sync as S
+    try:
+        msg = S.do_sync(s, _sync_cfg(), mode)
+        return _dumps({"ok": True, "message": msg})
+    except S.SyncConflict as e:
+        return _dumps({
+            "ok": False,
+            "conflict": True,
+            "message": "本地和云端都改了，需要选择上传或下载",
+            "local": int(getattr(e, "local", 0)),
+            "remote": int(getattr(e, "remote", 0)),
+        })
+    except Exception as e:
+        return _dumps({"ok": False, "message": str(e)})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}

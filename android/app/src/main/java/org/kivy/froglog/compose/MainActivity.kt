@@ -126,6 +126,7 @@ private sealed interface AppScreen {
     data object Journey : AppScreen
     data object Insights : AppScreen
     data object Backup : AppScreen
+    data object Sync : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -256,8 +257,12 @@ private fun FrogLogApp() {
         AppScreen.Settings -> SettingsScreen(
             onBack = { screen = AppScreen.Home },
             onOpenBackup = { screen = AppScreen.Backup },
+            onOpenSync = { screen = AppScreen.Sync },
         )
         AppScreen.Backup -> BackupScreen(
+            onBack = { screen = AppScreen.Settings },
+        )
+        AppScreen.Sync -> SyncScreen(
             onBack = { screen = AppScreen.Settings },
         )
         AppScreen.Journey -> JourneyScreen(
@@ -1282,6 +1287,268 @@ private fun StatChip(label: String, value: String, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun SyncScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var provider by remember { mutableStateOf("lan") }
+    var lanUrl by remember { mutableStateOf("") }
+    var lanToken by remember { mutableStateOf("") }
+    var davUrl by remember { mutableStateOf("") }
+    var davUser by remember { mutableStateOf("") }
+    var davPassword by remember { mutableStateOf("") }
+    var s3Endpoint by remember { mutableStateOf("") }
+    var s3Region by remember { mutableStateOf("us-east-1") }
+    var s3Bucket by remember { mutableStateOf("") }
+    var s3Key by remember { mutableStateOf("flocard/state.json") }
+    var s3Access by remember { mutableStateOf("") }
+    var s3Secret by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var conflict by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val cfg = withContext(Dispatchers.IO) { PythonBridge.syncGet() }
+            provider = cfg.optString("provider", "lan")
+            cfg.optJSONObject("lan")?.let {
+                lanUrl = it.optString("url")
+                lanToken = it.optString("token")
+            }
+            cfg.optJSONObject("webdav")?.let {
+                davUrl = it.optString("url")
+                davUser = it.optString("user")
+                davPassword = it.optString("password")
+            }
+            cfg.optJSONObject("s3")?.let {
+                s3Endpoint = it.optString("endpoint")
+                s3Region = it.optString("region", "us-east-1")
+                s3Bucket = it.optString("bucket")
+                s3Key = it.optString("key", "flocard/state.json")
+                s3Access = it.optString("access")
+                s3Secret = it.optString("secret")
+            }
+        } catch (t: Throwable) {
+            message = t.message ?: t.toString()
+        }
+    }
+
+    fun configJson(): String {
+        val cfg = JSONObject().put("provider", provider)
+        cfg.put("lan", JSONObject().put("url", lanUrl).put("token", lanToken))
+        cfg.put(
+            "webdav",
+            JSONObject().put("url", davUrl).put("user", davUser).put("password", davPassword)
+        )
+        cfg.put(
+            "s3",
+            JSONObject()
+                .put("endpoint", s3Endpoint)
+                .put("region", s3Region)
+                .put("bucket", s3Bucket)
+                .put("key", s3Key)
+                .put("access", s3Access)
+                .put("secret", s3Secret)
+                .put("path_style", true)
+        )
+        return cfg.toString()
+    }
+
+    fun saveConfig() {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                withContext(Dispatchers.IO) { PythonBridge.syncSave(configJson()) }
+                message = "配置已保存"
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun check() {
+        scope.launch {
+            busy = true
+            message = null
+            conflict = false
+            try {
+                val r = withContext(Dispatchers.IO) { PythonBridge.syncPlan() }
+                message = if (r.optBoolean("ok")) {
+                    "计划：${r.optString("action")} · 本地 ${r.optInt("localCards")} 张 / 云端 ${r.optInt("remoteCards")} 张"
+                } else {
+                    r.optString("message")
+                }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun sync(mode: String) {
+        scope.launch {
+            busy = true
+            message = null
+            conflict = false
+            try {
+                val r = withContext(Dispatchers.IO) { PythonBridge.syncDo(mode) }
+                message = r.optString("message")
+                conflict = r.optBoolean("conflict")
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("同步", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("lan" to "局域网", "webdav" to "坚果云", "s3" to "S3").forEach { (id, label) ->
+                    val on = provider == id
+                    Surface(
+                        color = if (on) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (on) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline,
+                        ),
+                        modifier = Modifier.weight(1f).clickable { provider = id },
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            color = if (on) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+
+            when (provider) {
+                "lan" -> {
+                    SyncField("局域网地址", lanUrl, { lanUrl = it }, "http://192.168.1.2:8765")
+                    SyncField("Token", lanToken, { lanToken = it }, "可留空")
+                }
+                "webdav" -> {
+                    SyncField("WebDAV 地址", davUrl, { davUrl = it }, "https://dav.jianguoyun.com/dav/")
+                    SyncField("账号", davUser, { davUser = it }, "邮箱")
+                    SyncField("应用密码", davPassword, { davPassword = it }, "不是登录密码")
+                }
+                else -> {
+                    SyncField("Endpoint", s3Endpoint, { s3Endpoint = it }, "https://...")
+                    SyncField("Region", s3Region, { s3Region = it }, "us-east-1")
+                    SyncField("Bucket", s3Bucket, { s3Bucket = it }, "bucket")
+                    SyncField("Key", s3Key, { s3Key = it }, "flocard/state.json")
+                    SyncField("Access Key", s3Access, { s3Access = it }, "AK")
+                    SyncField("Secret Key", s3Secret, { s3Secret = it }, "SK")
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { saveConfig() },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { Text("保存配置") }
+                OutlinedButton(
+                    onClick = { check() },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { Text("检查") }
+            }
+            Button(
+                onClick = { sync("auto") },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("自动同步", fontWeight = FontWeight.Bold)
+            }
+            if (conflict) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { sync("push") },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF4E9B84),
+                            contentColor = Color.White,
+                        ),
+                    ) { Text("上传本地") }
+                    Button(
+                        onClick = { sync("pull") },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF2F7F9E),
+                            contentColor = Color.White,
+                        ),
+                    ) { Text("下载云端") }
+                }
+            }
+            if (message != null) {
+                Text(
+                    message!!,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                "同步会整份上传/下载 state.json；首次使用请先保存配置并检查。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = { Text(placeholder, fontSize = 12.sp) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun BackupScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<BackupList?>(null) }
@@ -1553,7 +1820,11 @@ private fun BackupScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(onBack: () -> Unit, onOpenBackup: () -> Unit) {
+private fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenSync: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
     var newPerDay by remember { mutableStateOf(20) }
@@ -1730,6 +2001,13 @@ private fun SettingsScreen(onBack: () -> Unit, onOpenBackup: () -> Unit) {
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text("备份与恢复")
+            }
+            OutlinedButton(
+                onClick = onOpenSync,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("同步")
             }
         }
     }
