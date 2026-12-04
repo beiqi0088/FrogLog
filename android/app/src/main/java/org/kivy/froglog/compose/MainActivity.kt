@@ -127,6 +127,7 @@ private sealed interface AppScreen {
     data object Insights : AppScreen
     data object Backup : AppScreen
     data object Sync : AppScreen
+    data object Trash : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -258,11 +259,15 @@ private fun FrogLogApp() {
             onBack = { screen = AppScreen.Home },
             onOpenBackup = { screen = AppScreen.Backup },
             onOpenSync = { screen = AppScreen.Sync },
+            onOpenTrash = { screen = AppScreen.Trash },
         )
         AppScreen.Backup -> BackupScreen(
             onBack = { screen = AppScreen.Settings },
         )
         AppScreen.Sync -> SyncScreen(
+            onBack = { screen = AppScreen.Settings },
+        )
+        AppScreen.Trash -> TrashScreen(
             onBack = { screen = AppScreen.Settings },
         )
         AppScreen.Journey -> JourneyScreen(
@@ -1287,6 +1292,186 @@ private fun StatChip(label: String, value: String, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun TrashScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<TrashList?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var purgeItem by remember { mutableStateOf<TrashItem?>(null) }
+    var confirmClear by remember { mutableStateOf(false) }
+
+    suspend fun reload() {
+        data = withContext(Dispatchers.IO) { parseTrash(PythonBridge.trashList()) }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            reload()
+        } catch (t: Throwable) {
+            message = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    fun restore(item: TrashItem) {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val r = withContext(Dispatchers.IO) { PythonBridge.trashRestore(item.id) }
+                message = r.optString("message")
+                r.optJSONObject("data")?.let { data = parseTrash(it) }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun purge(item: TrashItem) {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val r = withContext(Dispatchers.IO) { PythonBridge.trashPurge(item.id) }
+                message = r.optString("message")
+                r.optJSONObject("data")?.let { data = parseTrash(it) }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+                purgeItem = null
+            }
+        }
+    }
+
+    fun clear() {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val r = withContext(Dispatchers.IO) { PythonBridge.trashClear() }
+                message = r.optString("message")
+                r.optJSONObject("data")?.let { data = parseTrash(it) }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+                confirmClear = false
+            }
+        }
+    }
+
+    purgeItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { purgeItem = null },
+            title = { Text("彻底删除") },
+            text = { Text("「${item.title}」删除后无法恢复，确定？") },
+            confirmButton = { TextButton(onClick = { purge(item) }) { Text("删除") } },
+            dismissButton = { TextButton(onClick = { purgeItem = null }) { Text("取消") } },
+        )
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("清空回收站") },
+            text = { Text("回收站里的内容将全部彻底删除，无法恢复。") },
+            confirmButton = { TextButton(onClick = { clear() }) { Text("清空") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("回收站", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        val d = data
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = { confirmClear = true },
+                enabled = d != null && d.count > 0 && !busy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFB3261E),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("清空回收站（${d?.count ?: 0}）")
+            }
+            if (message != null) {
+                Text(message!!, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (d == null) {
+                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (d.items.isEmpty()) {
+                Text(
+                    "回收站是空的",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                d.items.forEach { item ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(
+                                item.title.ifBlank { "（无标题）" },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${item.kind} · ${item.sub}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(onClick = { restore(item) }, enabled = !busy) {
+                                    Text("恢复")
+                                }
+                                TextButton(onClick = { purgeItem = item }, enabled = !busy) {
+                                    Text("彻底删除")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun SyncScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var provider by remember { mutableStateOf("lan") }
@@ -1824,6 +2009,7 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenSync: () -> Unit,
+    onOpenTrash: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
@@ -2008,6 +2194,13 @@ private fun SettingsScreen(
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text("同步")
+            }
+            OutlinedButton(
+                onClick = onOpenTrash,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("回收站")
             }
         }
     }

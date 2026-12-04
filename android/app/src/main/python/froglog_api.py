@@ -542,6 +542,41 @@ def sync_do(mode: str = "auto") -> str:
         return _dumps({"ok": False, "message": str(e)})
 
 
+def trash_list() -> str:
+    s = _store_or_raise()
+    items = []
+    for it in s.trash:
+        items.append({
+            "id": it.get("id") or "",
+            "kind": it.get("kind") or "",
+            "title": it.get("title") or "",
+            "sub": it.get("sub") or "",
+            "at": int(it.get("at") or 0),
+        })
+    return _dumps({"count": len(items), "items": items})
+
+
+def trash_restore(tid: str) -> str:
+    s = _store_or_raise()
+    ok, msg = s.trash_restore(tid)
+    if ok:
+        s._ensure_indexes()
+    return _dumps({"ok": ok, "message": msg, "data": json.loads(trash_list())})
+
+
+def trash_purge(tid: str) -> str:
+    s = _store_or_raise()
+    ok = s.trash_purge(tid)
+    return _dumps({"ok": ok, "message": "已彻底删除" if ok else "没找到",
+                   "data": json.loads(trash_list())})
+
+
+def trash_clear() -> str:
+    s = _store_or_raise()
+    n = s.trash_clear()
+    return _dumps({"ok": True, "message": f"已清空 {n} 条", "data": json.loads(trash_list())})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}

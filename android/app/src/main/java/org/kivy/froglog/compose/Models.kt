@@ -149,6 +149,19 @@ data class BackupList(
     val dir: String,
 )
 
+data class TrashItem(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val sub: String,
+    val at: Long,
+)
+
+data class TrashList(
+    val count: Int,
+    val items: List<TrashItem>,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -376,4 +389,23 @@ fun parseBackups(obj: JSONObject): BackupList {
         }
     }
     return BackupList(items = items, dir = obj.optString("dir"))
+}
+
+fun parseTrash(obj: JSONObject): TrashList {
+    val arr = obj.optJSONArray("items") ?: JSONArray()
+    val items = buildList {
+        for (i in 0 until arr.length()) {
+            val t = arr.getJSONObject(i)
+            add(
+                TrashItem(
+                    id = t.optString("id"),
+                    kind = t.optString("kind"),
+                    title = t.optString("title"),
+                    sub = t.optString("sub"),
+                    at = t.optLong("at"),
+                )
+            )
+        }
+    }
+    return TrashList(count = obj.optInt("count", items.size), items = items)
 }
