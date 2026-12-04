@@ -73,9 +73,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val context = applicationContext
+        val initError = runCatching { PythonBridge.init(context) }.exceptionOrNull()
         setContent {
             MaterialTheme(colorScheme = Lagoon) {
-                FrogLogApp(context)
+                if (initError != null) {
+                    ErrorScreen(initError.message ?: initError.toString()) {
+                        recreate()
+                    }
+                } else {
+                    FrogLogApp()
+                }
             }
         }
     }
@@ -83,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FrogLogApp(context: android.content.Context) {
+private fun FrogLogApp() {
     val scope = rememberCoroutineScope()
     var home by remember { mutableStateOf<HomeData?>(null) }
     var card by remember { mutableStateOf<ReviewCard?>(null) }
@@ -91,7 +98,6 @@ private fun FrogLogApp(context: android.content.Context) {
     var error by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadHome(): HomeData = withContext(Dispatchers.IO) {
-        PythonBridge.init(context)
         parseHome(PythonBridge.home())
     }
 
