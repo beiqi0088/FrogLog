@@ -134,6 +134,21 @@ data class InsightsData(
     val reviewCount: Int,
 )
 
+data class BackupItem(
+    val path: String,
+    val label: String,
+    val sizeLabel: String,
+    val cards: Int,
+    val kind: String,
+    val ok: Boolean,
+    val error: String,
+)
+
+data class BackupList(
+    val items: List<BackupItem>,
+    val dir: String,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -340,4 +355,25 @@ fun parseInsights(obj: JSONObject): InsightsData {
         monthCells = monthCells,
         reviewCount = obj.optInt("reviewCount"),
     )
+}
+
+fun parseBackups(obj: JSONObject): BackupList {
+    val arr = obj.optJSONArray("items") ?: JSONArray()
+    val items = buildList {
+        for (i in 0 until arr.length()) {
+            val b = arr.getJSONObject(i)
+            add(
+                BackupItem(
+                    path = b.optString("path"),
+                    label = b.optString("label"),
+                    sizeLabel = b.optString("sizeLabel"),
+                    cards = b.optInt("cards"),
+                    kind = b.optString("kind"),
+                    ok = b.optBoolean("ok"),
+                    error = b.optString("error"),
+                )
+            )
+        }
+    }
+    return BackupList(items = items, dir = obj.optString("dir"))
 }

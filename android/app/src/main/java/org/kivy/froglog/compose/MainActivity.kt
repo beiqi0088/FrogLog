@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -121,6 +122,7 @@ private sealed interface AppScreen {
     data object Settings : AppScreen
     data object Journey : AppScreen
     data object Insights : AppScreen
+    data object Backup : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -250,6 +252,10 @@ private fun FrogLogApp() {
         )
         AppScreen.Settings -> SettingsScreen(
             onBack = { screen = AppScreen.Home },
+            onOpenBackup = { screen = AppScreen.Backup },
+        )
+        AppScreen.Backup -> BackupScreen(
+            onBack = { screen = AppScreen.Settings },
         )
         AppScreen.Journey -> JourneyScreen(
             onBack = { screen = AppScreen.Home },
@@ -1273,7 +1279,218 @@ private fun StatChip(label: String, value: String, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScreen(onBack: () -> Unit) {
+private fun BackupScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<BackupList?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmRestore by remember { mutableStateOf<BackupItem?>(null) }
+    var confirmDelete by remember { mutableStateOf<BackupItem?>(null) }
+
+    suspend fun reload() {
+        data = withContext(Dispatchers.IO) {
+            parseBackups(PythonBridge.backups())
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            reload()
+        } catch (t: Throwable) {
+            message = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    fun doRestore(item: BackupItem) {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    PythonBridge.backupRestore(item.path)
+                }
+                val ok = r.optBoolean("ok")
+                message = r.optString("message")
+                if (ok) {
+                    r.optJSONObject("data")?.let { data = parseBackups(it) }
+                }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+                confirmRestore = null
+            }
+        }
+    }
+
+    fun doDelete(item: BackupItem) {
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    PythonBridge.backupDelete(item.path)
+                }
+                message = r.optString("message")
+                r.optJSONObject("data")?.let { data = parseBackups(it) }
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+                confirmDelete = null
+            }
+        }
+    }
+
+    confirmRestore?.let { item ->
+        AlertDialog(
+            onDismissRequest = { confirmRestore = null },
+            title = { Text("恢复备份") },
+            text = { Text("将用 ${item.label} 的 ${item.cards} 张卡片覆盖当前数据，恢复前会自动留一份快照。") },
+            confirmButton = {
+                TextButton(onClick = { doRestore(item) }) { Text("恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = null }) { Text("取消") }
+            },
+        )
+    }
+    confirmDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除备份") },
+            text = { Text("删除 ${item.label} 这份备份？") },
+            confirmButton = {
+                TextButton(onClick = { doDelete(item) }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("取消") }
+            },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("备份与恢复", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        message = null
+                        try {
+                            data = withContext(Dispatchers.IO) {
+                                parseBackups(PythonBridge.backupCreate())
+                            }
+                            message = "已创建备份"
+                        } catch (t: Throwable) {
+                            message = t.message ?: t.toString()
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("创建备份", fontWeight = FontWeight.Bold)
+            }
+            if (message != null) {
+                Text(
+                    message!!,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            val d = data
+            if (d == null) {
+                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                Text(
+                    "备份目录：${d.dir}",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (d.items.isEmpty()) {
+                    Text(
+                        "还没有备份，点上面创建一个。",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                d.items.forEach { item ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        item.label,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        "${item.kind} · ${item.cards} 张 · ${item.sizeLabel}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (!item.ok && item.error.isNotBlank()) {
+                                        Text(
+                                            item.error,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { if (item.ok) confirmRestore = item },
+                                    enabled = item.ok && !busy,
+                                ) { Text("恢复") }
+                                TextButton(
+                                    onClick = { confirmDelete = item },
+                                    enabled = !busy,
+                                ) { Text("删除") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(onBack: () -> Unit, onOpenBackup: () -> Unit) {
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
     var newPerDay by remember { mutableStateOf(20) }
@@ -1443,6 +1660,13 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text("保存", fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onOpenBackup,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("备份与恢复")
             }
         }
     }

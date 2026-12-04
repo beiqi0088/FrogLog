@@ -414,6 +414,49 @@ def insights() -> str:
     })
 
 
+def backups() -> str:
+    s = _store_or_raise()
+    import backup as B
+    items = []
+    for it in B.list_snapshots(s):
+        items.append({
+            "path": it.get("path") or "",
+            "mtime": int(it.get("mtime") or 0),
+            "size": int(it.get("size") or 0),
+            "cards": int(it.get("cards") or 0),
+            "decks": int(it.get("decks") or 0),
+            "kind": it.get("kind") or "",
+            "ok": bool(it.get("ok")),
+            "error": it.get("error") or "",
+            "label": B.fmt_time(float(it.get("mtime") or 0)),
+            "sizeLabel": B.fmt_size(int(it.get("size") or 0)),
+        })
+    return _dumps({"items": items, "dir": B.backup_dir(s)})
+
+
+def backup_create() -> str:
+    s = _store_or_raise()
+    import backup as B
+    B.create_snapshot(s, "manual")
+    return backups()
+
+
+def backup_restore(path: str) -> str:
+    s = _store_or_raise()
+    import backup as B
+    ok, msg = B.restore(s, path)
+    if ok:
+        s._ensure_indexes()
+    return _dumps({"ok": ok, "message": msg, "data": json.loads(backups())})
+
+
+def backup_delete(path: str) -> str:
+    s = _store_or_raise()
+    import backup as B
+    ok, msg = B.delete_snapshot(s, path)
+    return _dumps({"ok": ok, "message": msg, "data": json.loads(backups())})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}
