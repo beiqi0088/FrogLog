@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,12 +49,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -462,11 +468,14 @@ private fun ReviewScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(20.dp)) {
-                            Text(
-                                card.front,
-                                fontSize = 20.sp,
-                                lineHeight = 28.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
+                            ClozeText(
+                                text = card.front,
+                                baseStyle = TextStyle(
+                                    fontSize = 20.sp,
+                                    lineHeight = 28.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                revealAll = card.revealed,
                             )
                             if (card.type == "qa" && card.revealed) {
                                 Spacer(Modifier.height(14.dp))
@@ -474,11 +483,14 @@ private fun ReviewScreen(
                                     color = MaterialTheme.colorScheme.outline
                                 )
                                 Spacer(Modifier.height(14.dp))
-                                Text(
-                                    card.back,
-                                    fontSize = 17.sp,
-                                    lineHeight = 25.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                ClozeText(
+                                    text = card.back,
+                                    baseStyle = TextStyle(
+                                        fontSize = 17.sp,
+                                        lineHeight = 25.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    revealAll = true,
                                 )
                             }
                         }
@@ -992,6 +1004,71 @@ private fun ClozeField(
                     )
                 }
                 inner()
+            }
+        },
+    )
+}
+
+private data class ClozeSeg(val text: String, val cloze: Boolean)
+
+private fun parseCloze(text: String): List<ClozeSeg> {
+    val out = ArrayList<ClozeSeg>()
+    var last = 0
+    for (m in Regex("\\[\\[(.*?)]]", RegexOption.DOT_MATCHES_ALL).findAll(text)) {
+        if (m.range.first > last) out.add(ClozeSeg(text.substring(last, m.range.first), false))
+        out.add(ClozeSeg(m.groupValues[1], true))
+        last = m.range.last + 1
+    }
+    if (last < text.length) out.add(ClozeSeg(text.substring(last), false))
+    if (out.isEmpty()) out.add(ClozeSeg(text, false))
+    return out
+}
+
+@Composable
+private fun ClozeText(
+    text: String,
+    baseStyle: TextStyle,
+    revealAll: Boolean,
+) {
+    val segments = remember(text) { parseCloze(text) }
+    var revealed by remember(text) { mutableStateOf(setOf<Int>()) }
+    val brand = MaterialTheme.colorScheme.primary
+    val soft = MaterialTheme.colorScheme.primaryContainer
+    val annotated = buildAnnotatedString {
+        var index = 0
+        segments.forEach { seg ->
+            if (!seg.cloze) {
+                append(seg.text)
+            } else {
+                if (revealAll || index in revealed) {
+                    withStyle(SpanStyle(color = brand)) { append(seg.text) }
+                } else {
+                    pushStringAnnotation("cloze", index.toString())
+                    withStyle(
+                        SpanStyle(
+                            color = brand,
+                            background = soft,
+                            textDecoration = TextDecoration.Underline,
+                        )
+                    ) {
+                        append("_".repeat(minOf(8, maxOf(4, seg.text.length))))
+                    }
+                    pop()
+                }
+                index++
+            }
+        }
+    }
+    ClickableText(
+        text = annotated,
+        style = baseStyle,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { offset ->
+            val hit = annotated.getStringAnnotations("cloze", offset, offset).firstOrNull()
+            if (hit != null) {
+                hit.item.toIntOrNull()?.let { idx ->
+                    if (!revealAll) revealed = revealed + idx
+                }
             }
         },
     )
