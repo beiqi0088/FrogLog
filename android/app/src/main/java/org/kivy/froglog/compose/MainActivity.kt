@@ -2479,6 +2479,7 @@ private fun EditorScreen(
     var a by remember { mutableStateOf(TextFieldValue("")) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(cardId) {
         busy = true
@@ -2514,6 +2515,36 @@ private fun EditorScreen(
         }
     }
 
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除卡片") },
+            text = { Text("卡片会放进回收站，可以恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                withContext(Dispatchers.IO) { PythonBridge.cardDelete(cardId) }
+                                confirmDelete = false
+                                onBack()
+                            } catch (t: Throwable) {
+                                error = t.message ?: t.toString()
+                                confirmDelete = false
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -2523,6 +2554,15 @@ private fun EditorScreen(
                     TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
                 },
                 actions = {
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        enabled = !busy,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text("删除")
+                    }
                     TextButton(onClick = { save() }, enabled = !busy) {
                         Text("保存", fontWeight = FontWeight.Bold)
                     }

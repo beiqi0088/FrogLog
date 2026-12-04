@@ -577,6 +577,16 @@ def trash_clear() -> str:
     return _dumps({"ok": True, "message": f"已清空 {n} 条", "data": json.loads(trash_list())})
 
 
+def card_delete(card_id: str) -> str:
+    s = _store_or_raise()
+    c = s.card(card_id)
+    if not c:
+        return _dumps({"ok": False, "message": "卡片不存在"})
+    n = s.delete_cards([card_id])
+    s._ensure_indexes()
+    return _dumps({"ok": n > 0, "message": "已放入回收站" if n else "删除失败"})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}
