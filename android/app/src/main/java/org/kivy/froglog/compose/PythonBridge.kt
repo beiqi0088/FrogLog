@@ -41,6 +41,11 @@ object PythonBridge {
     fun settings(): JSONObject = call("settings_data")
     fun saveSettings(newPerDay: Int, reviewPerDay: Int, easyDays: String): JSONObject =
         call("settings_save", newPerDay, reviewPerDay, easyDays)
+    fun journey(): JSONObject = call("journey")
+    fun questStart(mins: Int): JSONObject = call("quest_start", mins)
+    fun questPause(): JSONObject = call("quest_pause")
+    fun questComplete(): JSONObject = call("quest_complete")
+    fun questReset(): JSONObject = call("quest_reset")
     fun start(deckId: String): JSONObject = call("start", deckId)
     fun reveal(): JSONObject = call("reveal")
     fun pick(index: Int): JSONObject = call("pick", index)

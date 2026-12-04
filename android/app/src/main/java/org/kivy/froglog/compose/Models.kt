@@ -84,6 +84,39 @@ data class SettingsData(
     val easyDays: List<Double>,
 )
 
+data class QuestInfo(
+    val state: String,
+    val mins: Int,
+    val leftMs: Long,
+    val elapsedMs: Long,
+    val targetMs: Long,
+    val running: Boolean,
+    val canComplete: Boolean,
+    val rewardXp: Int,
+    val rewardGold: Int,
+)
+
+data class WeekDay(
+    val label: String,
+    val mins: Int,
+    val today: Boolean,
+)
+
+data class JourneyData(
+    val quest: QuestInfo,
+    val frogs: Int,
+    val level: Int,
+    val xp: Int,
+    val xpNeed: Int,
+    val gold: Int,
+    val streak: Int,
+    val accuracy: Int,
+    val week: List<WeekDay>,
+    val weekTotal: Int,
+    val todayNew: Int,
+    val todayRev: Int,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -209,5 +242,47 @@ fun parseSettings(obj: JSONObject): SettingsData {
         newPerDay = obj.optInt("newPerDay", 20),
         reviewPerDay = obj.optInt("reviewPerDay", 200),
         easyDays = if (easy.size >= 7) easy.take(7) else easy + List(7 - easy.size) { 1.0 },
+    )
+}
+
+fun parseJourney(obj: JSONObject): JourneyData {
+    val q = obj.optJSONObject("quest") ?: JSONObject()
+    val r = q.optJSONObject("reward") ?: JSONObject()
+    val weekArr = obj.optJSONArray("week") ?: JSONArray()
+    val week = buildList {
+        for (i in 0 until weekArr.length()) {
+            val d = weekArr.getJSONObject(i)
+            add(
+                WeekDay(
+                    label = d.optString("label"),
+                    mins = d.optInt("mins"),
+                    today = d.optBoolean("today"),
+                )
+            )
+        }
+    }
+    return JourneyData(
+        quest = QuestInfo(
+            state = q.optString("state", "idle"),
+            mins = q.optInt("mins", 25),
+            leftMs = q.optLong("leftMs"),
+            elapsedMs = q.optLong("elapsedMs"),
+            targetMs = q.optLong("targetMs"),
+            running = q.optBoolean("running"),
+            canComplete = q.optBoolean("canComplete"),
+            rewardXp = r.optInt("xp"),
+            rewardGold = r.optInt("gold"),
+        ),
+        frogs = obj.optInt("frogs"),
+        level = obj.optInt("level", 1),
+        xp = obj.optInt("xp"),
+        xpNeed = obj.optInt("xpNeed", 100),
+        gold = obj.optInt("gold"),
+        streak = obj.optInt("streak"),
+        accuracy = obj.optInt("accuracy"),
+        week = week,
+        weekTotal = obj.optInt("weekTotal"),
+        todayNew = obj.optInt("todayNew"),
+        todayRev = obj.optInt("todayRev"),
     )
 }

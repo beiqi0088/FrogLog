@@ -108,6 +108,7 @@ private sealed interface AppScreen {
     data object Library : AppScreen
     data object Search : AppScreen
     data object Settings : AppScreen
+    data object Journey : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -223,6 +224,7 @@ private fun FrogLogApp() {
             onOpenLibrary = { screen = AppScreen.Library },
             onOpenSearch = { screen = AppScreen.Search },
             onOpenSettings = { screen = AppScreen.Settings },
+            onOpenJourney = { screen = AppScreen.Journey },
             onOpenDeck = { id -> screen = AppScreen.Deck(id) },
         )
         AppScreen.Library -> LibraryScreen(
@@ -235,6 +237,9 @@ private fun FrogLogApp() {
             onEdit = { cardId, deckId -> screen = AppScreen.Editor(cardId, deckId) },
         )
         AppScreen.Settings -> SettingsScreen(
+            onBack = { screen = AppScreen.Home },
+        )
+        AppScreen.Journey -> JourneyScreen(
             onBack = { screen = AppScreen.Home },
         )
         is AppScreen.Deck -> DeckScreen(
@@ -260,6 +265,7 @@ private fun HomeScreen(
     onOpenLibrary: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenJourney: () -> Unit,
     onOpenDeck: (String) -> Unit,
 ) {
     Scaffold(
@@ -276,6 +282,12 @@ private fun HomeScreen(
                     }
                 },
                 actions = {
+                    TextButton(
+                        onClick = onOpenJourney,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Text("征途")
+                    }
                     TextButton(
                         onClick = onOpenSearch,
                         colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
@@ -729,6 +741,282 @@ private fun SearchScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun fmtDuration(ms: Long): String {
+    val total = (ms.coerceAtLeast(0) / 1000).toInt()
+    val m = total / 60
+    val s = total % 60
+    return "%02d:%02d".format(m, s)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JourneyScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf<JourneyData?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load(): JourneyData = withContext(Dispatchers.IO) {
+        parseJourney(PythonBridge.journey())
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            data = load()
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    LaunchedEffect(data?.quest?.running) {
+        if (data?.quest?.running == true) {
+            while (true) {
+                delay(1000)
+                try {
+                    val next = load()
+                    data = next
+                    if (!next.quest.running) break
+                } catch (_: Throwable) {
+                    break
+                }
+            }
+        }
+    }
+
+    fun act(block: () -> JSONObject) {
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                data = withContext(Dispatchers.IO) { parseJourney(block()) }
+            } catch (t: Throwable) {
+                error = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("征途", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        val d = data
+        if (d == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (busy) CircularProgressIndicator()
+                else Text(error ?: "没有数据", color = MaterialTheme.colorScheme.error)
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(18.dp)) {
+                    Text("今日专注", color = Color(0xFFD2E9E8), fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    when {
+                        d.quest.state == "done" -> {
+                            Text(
+                                "完成 🎉",
+                                color = Color.White,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "奖励 +${d.quest.rewardXp} XP · +${d.quest.rewardGold} 金币",
+                                color = Color(0xFFD2E9E8),
+                                fontSize = 13.sp,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    act {
+                                        PythonBridge.questReset()
+                                        PythonBridge.questStart(25)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            ) { Text("再来一个") }
+                        }
+                        d.quest.state == "idle" -> {
+                            Text(
+                                "${d.quest.mins} 分钟",
+                                color = Color.White,
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "领取后开始计时，专注完成就能吃青蛙。",
+                                color = Color(0xFFD2E9E8),
+                                fontSize = 13.sp,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = { act { PythonBridge.questStart(d.quest.mins) } },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            ) { Text("领取并开始") }
+                        }
+                        else -> {
+                            Text(
+                                fmtDuration(d.quest.leftMs),
+                                color = Color.White,
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                if (d.quest.running) "正在专注 · 已用 ${fmtDuration(d.quest.elapsedMs)}"
+                                else "已暂停 · 已用 ${fmtDuration(d.quest.elapsedMs)}",
+                                color = Color(0xFFD2E9E8),
+                                fontSize = 13.sp,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            if (d.quest.canComplete) {
+                                Button(
+                                    onClick = { act { PythonBridge.questComplete() } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                ) { Text("完成任务") }
+                            } else if (d.quest.running) {
+                                Button(
+                                    onClick = { act { PythonBridge.questPause() } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0x33FFFFFF),
+                                        contentColor = Color.White,
+                                    ),
+                                ) { Text("暂停") }
+                            } else {
+                                Button(
+                                    onClick = { act { PythonBridge.questStart(d.quest.mins) } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                ) { Text("继续") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatChip("青蛙", "${d.frogs}", Modifier.weight(1f))
+                StatChip("等级", "Lv.${d.level}", Modifier.weight(1f))
+                StatChip("连续", "${d.streak} 天", Modifier.weight(1f))
+                StatChip("准确率", "${d.accuracy}%", Modifier.weight(1f))
+            }
+
+            Text("最近 7 天", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    val max = maxOf(60, d.week.maxOfOrNull { it.mins } ?: 0)
+                    Row(
+                        Modifier.fillMaxWidth().height(110.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        d.week.forEach { day ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
+                                modifier = Modifier.weight(1f).height(110.dp),
+                            ) {
+                                Spacer(Modifier.weight(1f))
+                                val h = if (day.mins <= 0) 3
+                                else maxOf(6, (day.mins.toFloat() / max * 82).toInt())
+                                Box(
+                                    Modifier
+                                        .width(20.dp)
+                                        .height(h.dp)
+                                        .background(
+                                            if (day.today) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.primaryContainer,
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    day.label,
+                                    fontSize = 11.sp,
+                                    color = if (day.today) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "本周 ${d.weekTotal} 分钟 · 今日 ${d.todayNew} 新 / ${d.todayRev} 复习",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (error != null) {
+                Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+            Text(
+                "月热力、洞察雷达、勋章/怪物还在迁移中。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatChip(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outline
+        ),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

@@ -233,6 +233,98 @@ def settings_save(new_per_day: int, review_per_day: int, easy_days: str) -> str:
     return settings_data()
 
 
+def journey() -> str:
+    s = _store_or_raise()
+    q = s.quest
+    status = q.get("status") or "idle"
+    has_progress = bool(q.get("claimed_at")) and status != "done"
+    running = s.quest_running()
+    left = s.quest_left_ms()
+    elapsed = s.quest_elapsed()
+    target = int(q.get("target_ms") or 0)
+    if status == "done":
+        state = "done"
+    elif running:
+        state = "running"
+    elif has_progress:
+        state = "paused"
+    else:
+        state = "idle"
+    g = s.game
+    reviews = s.live_reviews()
+    remembered = sum(1 for r in reviews if int(r.get("rating") or 0) >= 2)
+    accuracy = round(remembered / len(reviews) * 100) if reviews else 0
+
+    import time as _time
+    now = _time.localtime()
+    days = []
+    per = s.study_by_day()
+    names = "一二三四五六日"
+    for i in range(6, -1, -1):
+        d = _time.localtime(_time.mktime(
+            (now.tm_year, now.tm_mon, now.tm_mday - i, 0, 0, 0, 0, 0, -1)))
+        key = _time.strftime("%Y-%m-%d", d)
+        days.append({
+            "label": names[d.tm_wday],
+            "mins": int(per.get(key, 0)),
+            "today": i == 0,
+        })
+    week_total = sum(x["mins"] for x in days)
+    return _dumps({
+        "quest": {
+            "state": state,
+            "mins": int(q.get("mins") or 25),
+            "leftMs": int(left),
+            "elapsedMs": int(elapsed),
+            "targetMs": target,
+            "running": running,
+            "canComplete": state != "done" and has_progress and left <= 0,
+            "reward": q.get("reward") or {},
+        },
+        "frogs": s.frogs_eaten(),
+        "level": int(g.get("lv") or 1),
+        "xp": int(g.get("xp") or 0),
+        "xpNeed": s.xp_need(),
+        "gold": int(g.get("gold") or 0),
+        "streak": int(g.get("streak") or 0),
+        "accuracy": accuracy,
+        "week": days,
+        "weekTotal": week_total,
+        "todayNew": int(s.today_counts()[0]),
+        "todayRev": int(s.today_counts()[1]),
+    })
+
+
+def quest_start(mins: int = 25) -> str:
+    s = _store_or_raise()
+    if not s.quest_has_progress():
+        s.quest_claim(int(mins))
+    else:
+        s.quest_resume()
+    s.quest_start_clock()
+    return journey()
+
+
+def quest_pause() -> str:
+    s = _store_or_raise()
+    s.quest_pause()
+    return journey()
+
+
+def quest_complete() -> str:
+    s = _store_or_raise()
+    if s.quest.get("status") != "active":
+        s.quest_resume()
+    s.quest_complete()
+    return journey()
+
+
+def quest_reset() -> str:
+    s = _store_or_raise()
+    s.quest_reset()
+    return journey()
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}
