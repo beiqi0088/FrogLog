@@ -10,7 +10,7 @@ import json
 import os
 import re
 
-from core import DEFAULT_EASE, Store, now_ms, uid
+from core import DEFAULT_EASE, Store, now_ms, retention, uid
 import fsrs as FS
 
 _store: Store | None = None
@@ -323,6 +323,95 @@ def quest_reset() -> str:
     s = _store_or_raise()
     s.quest_reset()
     return journey()
+
+
+def insights() -> str:
+    s = _store_or_raise()
+    cards = s.cards
+    reviews = s.live_reviews()
+    now = now_ms()
+    reviewed = [c for c in cards if c.get("last_review")]
+    keep = round(sum(retention(c, now) for c in reviewed) / len(reviewed) * 100) if reviewed else 0
+    remembered = sum(1 for r in reviews if int(r.get("rating") or 0) >= 2)
+    accuracy = round(remembered / len(reviews) * 100) if reviews else 0
+    days = {__import__("time").strftime(
+        "%Y-%m-%d", __import__("time").localtime((r.get("at") or 0) / 1000))
+        for r in reviews}
+    import time as _time
+    streak = 0
+    cur = _time.time()
+    while _time.strftime("%Y-%m-%d", _time.localtime(cur)) in days:
+        streak += 1
+        cur -= 86400
+    active_days = len(days)
+    consistency = min(100, streak * 5 + active_days * 3) if reviews else 0
+    mastered = sum(1 for c in cards if int(c.get("reps") or 0) >= 4
+                   and float(c.get("interval") or 0) >= 30)
+    studied = [c for c in cards if int(c.get("reps") or 0) > 0]
+    stability = 0
+    if studied:
+        ease = sum(float(c.get("ease") or 2.5) for c in studied) / len(studied)
+        stability = max(0, min(100, round((ease - 1.3) / 1.7 * 100)))
+    today0 = _time.mktime(_time.localtime()[:3] + (0, 0, 0, 0, 0, -1)) * 1000
+    buckets = {}
+    for c in cards:
+        d = int((int(c.get("due") or 0) - today0) // 86_400_000)
+        if 0 <= d < 30:
+            buckets[d] = buckets.get(d, 0) + 1
+    counts = [buckets.get(i, 0) for i in range(30)]
+    mean = sum(counts) / len(counts)
+    peak = max(counts)
+    balance = 100 if peak <= 0 else max(0, min(100, round(100 * (1 - (peak - mean) / peak))))
+    radar = [
+        {"label": "保持", "value": keep},
+        {"label": "准确", "value": accuracy},
+        {"label": "掌握", "value": round(mastered / len(cards) * 100) if cards else 0},
+        {"label": "坚持", "value": consistency},
+        {"label": "均衡", "value": balance},
+        {"label": "稳定", "value": stability},
+    ]
+
+    agg = {}
+    for r in reviews:
+        c = s.card(r.get("card_id"))
+        if not c:
+            continue
+        k = c.get("type") or "qa"
+        n, ok = agg.get(k, (0, 0))
+        agg[k] = (n + 1, ok + (1 if int(r.get("rating") or 0) >= 2 else 0))
+    names = {"qa": "问答题", "single": "单选题", "multi": "多选题"}
+    by_type = []
+    for k in ("qa", "single", "multi"):
+        n, ok = agg.get(k, (0, 0))
+        by_type.append({"label": names[k], "value": round(ok / n * 100) if n else 0,
+                        "count": n})
+
+    import calendar
+    tm = _time.localtime()
+    counts_day = {}
+    for r in reviews:
+        rt = _time.localtime((r.get("at") or 0) / 1000)
+        if rt.tm_year == tm.tm_year and rt.tm_mon == tm.tm_mon:
+            counts_day[rt.tm_mday] = counts_day.get(rt.tm_mday, 0) + 1
+    first_wd = _time.localtime(_time.mktime(
+        (tm.tm_year, tm.tm_mon, 1, 0, 0, 0, 0, 0, -1))).tm_wday
+    ndays = calendar.monthrange(tm.tm_year, tm.tm_mon)[1]
+    month_cells = [None] * first_wd + [
+        {"day": d, "count": counts_day.get(d, 0)} for d in range(1, ndays + 1)
+    ]
+    while len(month_cells) % 7:
+        month_cells.append(None)
+
+    return _dumps({
+        "radar": radar,
+        "byType": by_type,
+        "accuracy": accuracy,
+        "streak": streak,
+        "activeDays": active_days,
+        "month": tm.tm_mon,
+        "monthCells": month_cells,
+        "reviewCount": len(reviews),
+    })
 
 
 def _card_payload() -> dict:

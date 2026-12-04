@@ -117,6 +117,23 @@ data class JourneyData(
     val todayRev: Int,
 )
 
+data class RadarItem(val label: String, val value: Int)
+
+data class TypeStat(val label: String, val value: Int, val count: Int)
+
+data class MonthCell(val day: Int, val count: Int)
+
+data class InsightsData(
+    val radar: List<RadarItem>,
+    val byType: List<TypeStat>,
+    val accuracy: Int,
+    val streak: Int,
+    val activeDays: Int,
+    val month: Int,
+    val monthCells: List<MonthCell?>,
+    val reviewCount: Int,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -284,5 +301,43 @@ fun parseJourney(obj: JSONObject): JourneyData {
         weekTotal = obj.optInt("weekTotal"),
         todayNew = obj.optInt("todayNew"),
         todayRev = obj.optInt("todayRev"),
+    )
+}
+
+fun parseInsights(obj: JSONObject): InsightsData {
+    val radarArr = obj.optJSONArray("radar") ?: JSONArray()
+    val radar = buildList {
+        for (i in 0 until radarArr.length()) {
+            val r = radarArr.getJSONObject(i)
+            add(RadarItem(r.optString("label"), r.optInt("value")))
+        }
+    }
+    val typeArr = obj.optJSONArray("byType") ?: JSONArray()
+    val byType = buildList {
+        for (i in 0 until typeArr.length()) {
+            val t = typeArr.getJSONObject(i)
+            add(TypeStat(t.optString("label"), t.optInt("value"), t.optInt("count")))
+        }
+    }
+    val monthArr = obj.optJSONArray("monthCells") ?: JSONArray()
+    val monthCells = buildList<MonthCell?> {
+        for (i in 0 until monthArr.length()) {
+            if (monthArr.isNull(i)) {
+                add(null)
+            } else {
+                val c = monthArr.getJSONObject(i)
+                add(MonthCell(c.optInt("day"), c.optInt("count")))
+            }
+        }
+    }
+    return InsightsData(
+        radar = radar,
+        byType = byType,
+        accuracy = obj.optInt("accuracy"),
+        streak = obj.optInt("streak"),
+        activeDays = obj.optInt("activeDays"),
+        month = obj.optInt("month"),
+        monthCells = monthCells,
+        reviewCount = obj.optInt("reviewCount"),
     )
 }

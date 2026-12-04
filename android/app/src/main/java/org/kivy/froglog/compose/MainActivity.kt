@@ -3,6 +3,8 @@ package org.kivy.froglog.compose
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,8 +52,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -68,6 +75,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 private val Lagoon = lightColorScheme(
     primary = Color(0xFF0F7C86),
@@ -109,6 +120,7 @@ private sealed interface AppScreen {
     data object Search : AppScreen
     data object Settings : AppScreen
     data object Journey : AppScreen
+    data object Insights : AppScreen
     data class Deck(val deckId: String) : AppScreen
     data class Editor(val cardId: String, val deckId: String) : AppScreen
 }
@@ -241,6 +253,10 @@ private fun FrogLogApp() {
         )
         AppScreen.Journey -> JourneyScreen(
             onBack = { screen = AppScreen.Home },
+            onOpenInsights = { screen = AppScreen.Insights },
+        )
+        AppScreen.Insights -> InsightsScreen(
+            onBack = { screen = AppScreen.Journey },
         )
         is AppScreen.Deck -> DeckScreen(
             deckId = s.deckId,
@@ -745,6 +761,233 @@ private fun SearchScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InsightsScreen(onBack: () -> Unit) {
+    var data by remember { mutableStateOf<InsightsData?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            data = withContext(Dispatchers.IO) {
+                parseInsights(PythonBridge.insights())
+            }
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("洞察", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        val d = data
+        if (d == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
+                else CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("六维状态", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    RadarChart(d.radar)
+                    d.radar.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { item ->
+                                Text(
+                                    "${item.label} ${item.value}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text("题型准确率", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    d.byType.forEach { t ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                t.label,
+                                fontSize = 12.sp,
+                                modifier = Modifier.width(64.dp),
+                            )
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(8.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        RoundedCornerShape(4.dp),
+                                    )
+                            ) {
+                                if (t.value > 0) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth(t.value / 100f)
+                                            .fillMaxHeight()
+                                            .background(
+                                                MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(4.dp),
+                                            )
+                                    )
+                                }
+                            }
+                            Text(
+                                "${t.value}%",
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(42.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text("${d.month} 月活跃", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp, MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    val max = maxOf(1, d.monthCells.filterNotNull().maxOfOrNull { it.count } ?: 1)
+                    d.monthCells.chunked(7).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            row.forEach { cell ->
+                                val count = cell?.count ?: 0
+                                val alpha = if (count <= 0) 0.05f
+                                else 0.15f + 0.75f * (count.toFloat() / max)
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .background(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+                                            RoundedCornerShape(5.dp),
+                                        )
+                                )
+                            }
+                            repeat(7 - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatChip("准确率", "${d.accuracy}%", Modifier.weight(1f))
+                StatChip("连续", "${d.streak} 天", Modifier.weight(1f))
+                StatChip("活跃", "${d.activeDays} 天", Modifier.weight(1f))
+            }
+            Text(
+                "共 ${d.reviewCount} 次复习",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RadarChart(items: List<RadarItem>) {
+    val primary = MaterialTheme.colorScheme.primary
+    val outline = MaterialTheme.colorScheme.outline
+    Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+        if (items.size < 3) return@Canvas
+        val cx = size.width / 2
+        val cy = size.height / 2
+        val radius = min(size.width, size.height) / 2 - 18.dp.toPx()
+        val n = items.size
+        fun point(i: Int, scale: Float): Offset {
+            val angle = -PI / 2 + i * 2 * PI / n
+            return Offset(
+                (cx + cos(angle) * radius * scale).toFloat(),
+                (cy + sin(angle) * radius * scale).toFloat(),
+            )
+        }
+        for (level in listOf(0.33f, 0.66f, 1f)) {
+            val path = Path()
+            for (i in 0 until n) {
+                val p = point(i, level)
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            path.close()
+            drawPath(path, color = outline.copy(alpha = 0.55f), style = Stroke(1.dp.toPx()))
+        }
+        for (i in 0 until n) {
+            drawLine(
+                color = outline.copy(alpha = 0.55f),
+                start = Offset(cx, cy),
+                end = point(i, 1f),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        val data = Path()
+        items.forEachIndexed { i, item ->
+            val p = point(i, (item.value.coerceIn(0, 100) / 100f))
+            if (i == 0) data.moveTo(p.x, p.y) else data.lineTo(p.x, p.y)
+        }
+        data.close()
+        drawPath(data, color = primary.copy(alpha = 0.18f))
+        drawPath(data, color = primary, style = Stroke(2.dp.toPx()))
+        items.forEachIndexed { i, item ->
+            drawCircle(
+                color = primary,
+                radius = 4.dp.toPx(),
+                center = point(i, (item.value.coerceIn(0, 100) / 100f)),
+            )
+        }
+    }
+}
+
 private fun fmtDuration(ms: Long): String {
     val total = (ms.coerceAtLeast(0) / 1000).toInt()
     val m = total / 60
@@ -754,7 +997,7 @@ private fun fmtDuration(ms: Long): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JourneyScreen(onBack: () -> Unit) {
+private fun JourneyScreen(onBack: () -> Unit, onOpenInsights: () -> Unit) {
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<JourneyData?>(null) }
     var busy by remember { mutableStateOf(true) }
@@ -994,6 +1237,13 @@ private fun JourneyScreen(onBack: () -> Unit) {
             }
             if (error != null) {
                 Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+            OutlinedButton(
+                onClick = onOpenInsights,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("查看洞察", fontWeight = FontWeight.Bold)
             }
             Text(
                 "月热力、洞察雷达、勋章/怪物还在迁移中。",

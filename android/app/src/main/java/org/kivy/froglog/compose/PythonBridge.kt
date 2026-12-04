@@ -46,6 +46,7 @@ object PythonBridge {
     fun questPause(): JSONObject = call("quest_pause")
     fun questComplete(): JSONObject = call("quest_complete")
     fun questReset(): JSONObject = call("quest_reset")
+    fun insights(): JSONObject = call("insights")
     fun start(deckId: String): JSONObject = call("start", deckId)
     fun reveal(): JSONObject = call("reveal")
     fun pick(index: Int): JSONObject = call("pick", index)
