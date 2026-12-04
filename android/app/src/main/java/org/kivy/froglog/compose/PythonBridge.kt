@@ -31,6 +31,12 @@ object PythonBridge {
     }
 
     fun home(): JSONObject = call("home")
+    fun browse(deckId: String): JSONObject = call("browse", deckId)
+    fun cardDetail(cardId: String): JSONObject = call("card_detail", cardId)
+    fun cardSave(cardId: String, q: String, a: String): JSONObject =
+        call("card_save", cardId, q, a)
+    fun cardCreate(deckId: String, group: String): JSONObject =
+        call("card_create", deckId, group)
     fun start(deckId: String): JSONObject = call("start", deckId)
     fun reveal(): JSONObject = call("reveal")
     fun pick(index: Int): JSONObject = call("pick", index)

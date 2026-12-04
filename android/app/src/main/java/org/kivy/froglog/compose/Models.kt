@@ -39,6 +39,35 @@ data class ReviewCard(
         get() = !finished && (if (type == "multi" || type == "single") submitted else revealed)
 }
 
+data class BrowseCard(
+    val id: String,
+    val type: String,
+    val front: String,
+    val due: Long,
+    val state: String,
+)
+
+data class CardGroup(
+    val name: String,
+    val cards: List<BrowseCard>,
+)
+
+data class DeckBrowse(
+    val id: String,
+    val name: String,
+    val total: Int,
+    val groups: List<CardGroup>,
+)
+
+data class CardDetail(
+    val id: String,
+    val deckId: String,
+    val group: String,
+    val type: String,
+    val q: String,
+    val a: String,
+)
+
 fun parseHome(obj: JSONObject): HomeData {
     val arr: JSONArray = obj.optJSONArray("decks") ?: JSONArray()
     val decks = buildList {
@@ -93,4 +122,44 @@ fun parseCard(obj: JSONObject): ReviewCard = ReviewCard(
     selected = parseInts(obj.optJSONArray("selected")),
     index = obj.optInt("index"),
     total = obj.optInt("total"),
+)
+
+fun parseBrowse(obj: JSONObject): DeckBrowse {
+    val groupsArr = obj.optJSONArray("groups") ?: JSONArray()
+    val groups = buildList {
+        for (i in 0 until groupsArr.length()) {
+            val g = groupsArr.getJSONObject(i)
+            val cardsArr = g.optJSONArray("cards") ?: JSONArray()
+            val cards = buildList {
+                for (j in 0 until cardsArr.length()) {
+                    val c = cardsArr.getJSONObject(j)
+                    add(
+                        BrowseCard(
+                            id = c.optString("id"),
+                            type = c.optString("type", "qa"),
+                            front = c.optString("front"),
+                            due = c.optLong("due"),
+                            state = c.optString("state"),
+                        )
+                    )
+                }
+            }
+            add(CardGroup(g.optString("name"), cards))
+        }
+    }
+    return DeckBrowse(
+        id = obj.optString("id"),
+        name = obj.optString("name"),
+        total = obj.optInt("total"),
+        groups = groups,
+    )
+}
+
+fun parseCardDetail(obj: JSONObject): CardDetail = CardDetail(
+    id = obj.optString("id"),
+    deckId = obj.optString("deckId"),
+    group = obj.optString("group"),
+    type = obj.optString("type", "qa"),
+    q = obj.optString("q"),
+    a = obj.optString("a"),
 )

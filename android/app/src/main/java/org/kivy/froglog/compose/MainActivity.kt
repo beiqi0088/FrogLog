@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,8 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -88,12 +95,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private sealed interface AppScreen {
+    data object Home : AppScreen
+    data object Library : AppScreen
+    data class Deck(val deckId: String) : AppScreen
+    data class Editor(val cardId: String, val deckId: String) : AppScreen
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FrogLogApp() {
     val scope = rememberCoroutineScope()
     var home by remember { mutableStateOf<HomeData?>(null) }
     var card by remember { mutableStateOf<ReviewCard?>(null) }
+    var screen by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
+    var reviewBack by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -101,7 +117,8 @@ private fun FrogLogApp() {
         parseHome(PythonBridge.home())
     }
 
-    fun startReview(deckId: String) {
+    fun startReview(deckId: String, back: AppScreen = screen) {
+        reviewBack = back
         scope.launch {
             busy = true
             error = null
@@ -163,6 +180,7 @@ private fun FrogLogApp() {
             busy = busy,
             onBack = {
                 card = null
+                screen = reviewBack
                 scope.launch {
                     busy = true
                     try {
@@ -184,12 +202,32 @@ private fun FrogLogApp() {
             },
             onRestart = { act { PythonBridge.restart() } },
         )
-    } else {
-        HomeScreen(
+        return
+    }
+
+    when (val s = screen) {
+        AppScreen.Home -> HomeScreen(
             home = home,
             busy = busy,
-            onStartAll = { startReview("__all__") },
-            onDeck = { id -> startReview(id) },
+            onStartAll = { startReview("__all__", AppScreen.Home) },
+            onOpenLibrary = { screen = AppScreen.Library },
+            onOpenDeck = { id -> screen = AppScreen.Deck(id) },
+        )
+        AppScreen.Library -> LibraryScreen(
+            home = home,
+            onBack = { screen = AppScreen.Home },
+            onOpenDeck = { id -> screen = AppScreen.Deck(id) },
+        )
+        is AppScreen.Deck -> DeckScreen(
+            deckId = s.deckId,
+            onBack = { screen = AppScreen.Library },
+            onReview = { startReview(s.deckId, s) },
+            onEdit = { cardId -> screen = AppScreen.Editor(cardId, s.deckId) },
+        )
+        is AppScreen.Editor -> EditorScreen(
+            cardId = s.cardId,
+            onBack = { screen = AppScreen.Deck(s.deckId) },
+            onSaved = { screen = AppScreen.Deck(s.deckId) },
         )
     }
 }
@@ -200,13 +238,22 @@ private fun HomeScreen(
     home: HomeData?,
     busy: Boolean,
     onStartAll: () -> Unit,
-    onDeck: (String) -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenDeck: (String) -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("蛙记", fontWeight = FontWeight.Bold) },
+                actions = {
+                    TextButton(
+                        onClick = onOpenLibrary,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) {
+                        Text("记忆库")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = Color.White,
@@ -299,7 +346,7 @@ private fun HomeScreen(
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp, MaterialTheme.colorScheme.outline
                     ),
-                    modifier = Modifier.fillMaxWidth().clickable { onDeck(deck.id) },
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenDeck(deck.id) },
                 ) {
                     Row(
                         Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -536,6 +583,418 @@ private fun ReviewScreen(
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryScreen(
+    home: HomeData?,
+    onBack: () -> Unit,
+    onOpenDeck: (String) -> Unit,
+) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("记忆库", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        if (home == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(home.decks) { deck ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp, MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenDeck(deck.id) },
+                ) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text("▤", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                deck.name,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${deck.total} 张卡片 · 待复习 ${deck.due}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeckScreen(
+    deckId: String,
+    onBack: () -> Unit,
+    onReview: () -> Unit,
+    onEdit: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var deck by remember { mutableStateOf<DeckBrowse?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(deckId) {
+        busy = true
+        error = null
+        try {
+            deck = withContext(Dispatchers.IO) {
+                parseBrowse(PythonBridge.browse(deckId))
+            }
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    fun createCard() {
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                val group = deck?.groups?.firstOrNull()?.name ?: "未分组"
+                val created = withContext(Dispatchers.IO) {
+                    parseCardDetail(PythonBridge.cardCreate(deckId, group))
+                }
+                onEdit(created.id)
+            } catch (t: Throwable) {
+                error = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        deck?.name ?: "卡包",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                actions = {
+                    TextButton(onClick = onReview) { Text("复习") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        if (busy && deck == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        if (error != null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = onBack) { Text("返回") }
+                }
+            }
+            return@Scaffold
+        }
+        val d = deck
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (d == null || d.groups.isEmpty()) {
+                item {
+                    Text(
+                        "这个卡包还没有卡片",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                    )
+                }
+            }
+            if (d != null) {
+                d.groups.forEach { group ->
+                    item {
+                        Text(
+                            group.name,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(group.cards) { c ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp, MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.fillMaxWidth().clickable { onEdit(c.id) },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    c.front.ifBlank { "（空白卡片）" }.replace("[[", "").replace("]]", ""),
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (c.type == "multi") "多选"
+                                    else if (c.type == "single") "单选" else "问答",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Button(
+                    onClick = { createCard() },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("＋ 新建卡片")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorScreen(
+    cardId: String,
+    onBack: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var detail by remember { mutableStateOf<CardDetail?>(null) }
+    var q by remember { mutableStateOf(TextFieldValue("")) }
+    var a by remember { mutableStateOf(TextFieldValue("")) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(cardId) {
+        busy = true
+        error = null
+        try {
+            val d = withContext(Dispatchers.IO) {
+                parseCardDetail(PythonBridge.cardDetail(cardId))
+            }
+            detail = d
+            q = TextFieldValue(d.q)
+            a = TextFieldValue(d.a)
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+        } finally {
+            busy = false
+        }
+    }
+
+    fun save() {
+        scope.launch {
+            busy = true
+            error = null
+            try {
+                withContext(Dispatchers.IO) {
+                    PythonBridge.cardSave(cardId, q.text, a.text)
+                }
+                onSaved()
+            } catch (t: Throwable) {
+                error = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("编辑卡片", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("‹", fontSize = 30.sp) }
+                },
+                actions = {
+                    TextButton(onClick = { save() }, enabled = !busy) {
+                        Text("保存", fontWeight = FontWeight.Bold)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { padding ->
+        if (busy && detail == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (error != null) {
+                Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+            if (detail != null && detail!!.type != "qa") {
+                Text(
+                    "这张卡当前是 ${detail!!.type} 类型；Compose 编辑先只改问答文本，选项保留。",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text("问题", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            ClozeField(
+                value = q,
+                onChange = { q = it },
+                placeholder = "写问题；选中文字后点「挖空问题」",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { q = wrapCloze(q) }) { Text("挖空问题") }
+            }
+
+            Text("答案", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            ClozeField(
+                value = a,
+                onChange = { a = it },
+                placeholder = "写答案；选中文字后点「挖空答案」",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { a = wrapCloze(a) }) { Text("挖空答案") }
+            }
+            Text(
+                "提示：[[文字]] 会保存成 <span class=\"cloze\">文字</span>，与旧版数据格式一致。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { save() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("保存", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+private fun wrapCloze(value: TextFieldValue): TextFieldValue {
+    val start = value.selection.min
+    val end = value.selection.max
+    if (start == end) return value
+    val picked = value.text.substring(start, end)
+    if (picked.isBlank()) return value
+    val text = value.text.replaceRange(start, end, "[[$picked]]")
+    return value.copy(
+        text = text,
+        selection = TextRange(start, start + picked.length + 4),
+    )
+}
+
+@Composable
+private fun ClozeField(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        textStyle = TextStyle(
+            fontSize = 17.sp,
+            lineHeight = 26.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+        ),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 130.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        decorationBox = { inner ->
+            Box {
+                if (value.text.isEmpty()) {
+                    Text(
+                        placeholder,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                inner()
+            }
+        },
+    )
 }
 
 @Composable

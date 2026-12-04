@@ -5,10 +5,12 @@ Kotlin 侧只通过 JSON 字符串调用，不依赖 Qt。
 """
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 
-from core import Store, now_ms
+from core import DEFAULT_EASE, Store, now_ms, uid
 import fsrs as FS
 
 _store: Store | None = None
@@ -60,6 +62,117 @@ def home() -> str:
         "todayLine": f"今天已复习 {new + rev} 张 · 新卡 {new} / 复习 {rev}",
         "decks": decks,
     })
+
+
+def _to_editor(text: str | None) -> str:
+    """把卡片 HTML 变成编辑框里的纯文本 + [[挖空]] 标记。"""
+    s = text or ""
+    s = re.sub(
+        r'<span class="cloze(?: g\d)?">(.*?)</span>',
+        lambda m: "[[" + re.sub(r"<[^>]+>", "", html.unescape(m.group(1))) + "]]",
+        s,
+        flags=re.S,
+    )
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    return html.unescape(s)
+
+
+def _to_html(text: str) -> str:
+    """纯文本 + [[挖空]] 标记 → 卡片 HTML。"""
+    s = html.escape(text or "", quote=False)
+    s = re.sub(
+        r"\[\[(.*?)\]\]",
+        lambda m: '<span class="cloze">' + m.group(1) + "</span>",
+        s,
+        flags=re.S,
+    )
+    return s.replace("\n", "<br>")
+
+
+def browse(deck_id: str) -> str:
+    s = _store_or_raise()
+    deck = s.deck(deck_id) or {}
+    cards = [c for c in s.cards_of(deck_id) if not c.get("archived")]
+    ordered = list(deck.get("groups") or [])
+    for c in cards:
+        g = c.get("group") or "未分组"
+        if g not in ordered:
+            ordered.append(g)
+    groups = []
+    for g in ordered:
+        items = []
+        for c in cards:
+            if (c.get("group") or "未分组") != g:
+                continue
+            items.append({
+                "id": c.get("id") or "",
+                "type": c.get("type") or "qa",
+                "front": _to_editor(c.get("q") or ""),
+                "due": int(c.get("due") or 0),
+                "state": c.get("state") or "",
+            })
+        if items:
+            groups.append({"name": g, "cards": items})
+    return _dumps({
+        "id": deck.get("id") or deck_id,
+        "name": deck.get("name") or "卡包",
+        "total": len(cards),
+        "groups": groups,
+    })
+
+
+def card_detail(card_id: str) -> str:
+    s = _store_or_raise()
+    c = s.card(card_id)
+    if not c:
+        return _dumps({"error": "卡片不存在"})
+    return _dumps({
+        "id": c.get("id") or "",
+        "deckId": c.get("deck_id") or "",
+        "group": c.get("group") or "未分组",
+        "type": c.get("type") or "qa",
+        "q": _to_editor(c.get("q") or ""),
+        "a": _to_editor(c.get("a") or ""),
+    })
+
+
+def card_save(card_id: str, q: str, a: str) -> str:
+    s = _store_or_raise()
+    c = s.card(card_id)
+    if not c:
+        return _dumps({"error": "卡片不存在"})
+    c["q"] = _to_html(q)
+    c["a"] = _to_html(a)
+    # Compose 第一版编辑的是 QA 文本；选项/答案保留原值
+    s.save()
+    return card_detail(card_id)
+
+
+def card_create(deck_id: str, group: str) -> str:
+    s = _store_or_raise()
+    deck = s.deck(deck_id) or (s.decks[0] if s.decks else {})
+    g = group or (deck.get("groups") or ["未分组"])[0]
+    t = now_ms()
+    c = {
+        "id": uid("c_"),
+        "deck_id": deck.get("id") or deck_id,
+        "group": g,
+        "type": "qa", "q": "", "a": "", "options": [], "answer": [],
+        "analysis": "", "tags": [], "created": t, "due": t,
+        "interval": 0.0, "reps": 0, "ease": DEFAULT_EASE, "lapses": 0,
+        "last_review": None, "suspended": False, "archived": False,
+    }
+    s.cards.append(c)
+    groups = deck.setdefault("groups", [])
+    if g not in groups:
+        groups.append(g)
+    order = deck.setdefault("group_order", [])
+    if g not in order:
+        order.append(g)
+    s.save()
+    s._ensure_indexes()
+    return card_detail(c["id"])
 
 
 def _card_payload() -> dict:
