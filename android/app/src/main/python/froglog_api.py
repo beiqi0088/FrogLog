@@ -457,6 +457,19 @@ def backup_delete(path: str) -> str:
     return _dumps({"ok": ok, "message": msg, "data": json.loads(backups())})
 
 
+def export_state() -> str:
+    s = _store_or_raise()
+    return s.export_bytes(bump=False).decode("utf-8")
+
+
+def import_state(text: str) -> str:
+    s = _store_or_raise()
+    ok, msg = s.import_bytes((text or "").encode("utf-8"), force=True)
+    if ok:
+        s._ensure_indexes()
+    return _dumps({"ok": ok, "message": msg})
+
+
 def _card_payload() -> dict:
     if not _queue or _index >= len(_queue):
         return {"finished": True}

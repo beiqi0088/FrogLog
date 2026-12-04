@@ -51,6 +51,8 @@ object PythonBridge {
     fun backupCreate(): JSONObject = call("backup_create")
     fun backupRestore(path: String): JSONObject = call("backup_restore", path)
     fun backupDelete(path: String): JSONObject = call("backup_delete", path)
+    fun exportState(): String = module!!.callAttr("export_state").toString()
+    fun importState(text: String): JSONObject = call("import_state", text)
     fun start(deckId: String): JSONObject = call("start", deckId)
     fun reveal(): JSONObject = call("reveal")
     fun pick(index: Int): JSONObject = call("pick", index)

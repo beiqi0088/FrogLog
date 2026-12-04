@@ -2,7 +2,9 @@ package org.kivy.froglog.compose
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -1303,6 +1306,52 @@ private fun BackupScreen(onBack: () -> Unit) {
         }
     }
 
+    val context = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val text = withContext(Dispatchers.IO) { PythonBridge.exportState() }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                message = "已导出数据文件"
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            message = null
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: ""
+                }
+                val r = withContext(Dispatchers.IO) { PythonBridge.importState(text) }
+                message = if (r.optBoolean("ok")) "已导入" else r.optString("message")
+                if (r.optBoolean("ok")) reload()
+            } catch (t: Throwable) {
+                message = t.message ?: t.toString()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun doRestore(item: BackupItem) {
         scope.launch {
             busy = true
@@ -1393,6 +1442,20 @@ private fun BackupScreen(onBack: () -> Unit) {
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { exportLauncher.launch("froglog-state.json") },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { Text("导出数据") }
+                OutlinedButton(
+                    onClick = {
+                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                ) { Text("导入数据") }
+            }
             Button(
                 onClick = {
                     scope.launch {
