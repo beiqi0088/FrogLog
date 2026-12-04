@@ -1,0 +1,40 @@
+package org.kivy.froglog.compose
+
+import android.content.Context
+import com.chaquo.python.PyObject
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+
+object PythonBridge {
+    @Volatile
+    private var module: PyObject? = null
+    @Volatile
+    private var initialized = false
+
+    @Synchronized
+    fun init(context: Context) {
+        if (initialized) return
+        if (!Python.isStarted()) {
+            Python.start(AndroidPlatform(context.applicationContext))
+        }
+        val py = Python.getInstance()
+        val m = py.getModule("froglog_api")
+        m.callAttr("init", context.filesDir.absolutePath)
+        module = m
+        initialized = true
+    }
+
+    private fun call(name: String, vararg args: Any?): JSONObject {
+        val m = module ?: error("PythonBridge 还没初始化")
+        return JSONObject(m.callAttr(name, *args).toString())
+    }
+
+    fun home(): JSONObject = call("home")
+    fun start(deckId: String): JSONObject = call("start", deckId)
+    fun reveal(): JSONObject = call("reveal")
+    fun pick(index: Int): JSONObject = call("pick", index)
+    fun submit(): JSONObject = call("submit")
+    fun rate(rating: Int): JSONObject = call("rate", rating)
+    fun restart(): JSONObject = call("restart")
+}
